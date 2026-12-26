@@ -7,6 +7,23 @@ import org.junit.Test
 
 class DownloadUrlPolicyTest {
     @Test
+    fun rednoteDownloadUpgradesHttpAndPreservesEncodedQuery() {
+        val url = "http://sns-web-i10.rednotecdn.com:80/a%2Fb.jpg?token=a%2Bb%3D"
+        assertEquals(
+            "https://sns-web-i10.rednotecdn.com/a%2Fb.jpg?token=a%2Bb%3D",
+            secureDownloadUrl(url),
+        )
+        for (untrusted in listOf(
+            "http://rednotecdn.com.evil.example/a.jpg",
+            "http://evilrednotecdn.com/a.jpg",
+            "http://user@sns-web-i10.rednotecdn.com/a.jpg",
+            "http://sns-web-i10.rednotecdn.com:444/a.jpg",
+        )) {
+            assertEquals(untrusted, secureDownloadUrl(untrusted))
+        }
+    }
+
+    @Test
     fun upgradesOnlyTrustedPlatformCdnHosts() {
         assertEquals(
             "https://sns-video-v2.xhscdn.com/video.mp4?token=abc",

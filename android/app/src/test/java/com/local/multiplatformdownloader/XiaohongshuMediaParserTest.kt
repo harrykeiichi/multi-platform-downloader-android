@@ -5,6 +5,7 @@ import com.local.multiplatformdownloader.platform.xiaohongshu.XiaohongshuMediaPa
 
 
 import org.json.JSONObject
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -24,6 +25,36 @@ class XiaohongshuMediaParserTest {
             "http://xhscdn.com.evil.example/video.mp4",
             XiaohongshuMediaParser.secureCdnUrl("http://xhscdn.com.evil.example/video.mp4"),
         )
+    }
+
+    @Test
+    fun `eleven international images retain supplied signed HTTPS addresses`() {
+        val images = JSONArray()
+        val expectedUrls = (1..11).map { index ->
+            "https://sns-web-i10.rednotecdn.com/image-$index%2Fphoto.jpg?token=a%2Bb%3D"
+        }
+        expectedUrls.forEachIndexed { index, url ->
+            images.put(JSONObject()
+                .put("traceId", "trace-$index")
+                .put("urlDefault", url.replace("https://", "http://")))
+        }
+        val note = JSONObject().put("noteId", "rednote-images").put("type", "normal")
+            .put("imageList", images)
+        val result = XiaohongshuMediaParser.normalizeNote(
+            note, "rednote-images", "https://www.rednote.com/explore/rednote-images"
+        )
+        assertEquals(MediaKind.IMAGE, result.kind)
+        assertEquals(expectedUrls, result.imageUrls)
+        assertEquals(expectedUrls.map(::listOf), result.imageCandidates)
+        assertEquals(expectedUrls.first(), result.coverUrl)
+    }
+
+    @Test
+    fun `international CDN offers direct video but not lookalike or segmented streams`() {
+        assertTrue(XiaohongshuMediaParser.isDirectVideoUrl("https://sns-video-v2.rednotecdn.com/video.mp4"))
+        assertFalse(XiaohongshuMediaParser.isDirectVideoUrl("https://rednotecdn.com.evil.example/video.mp4"))
+        assertFalse(XiaohongshuMediaParser.isDirectVideoUrl("https://evilrednotecdn.com/video.mp4"))
+        assertFalse(XiaohongshuMediaParser.isDirectVideoUrl("https://sns-video-v2.rednotecdn.com/hls/video.mp4"))
     }
 
     @Test

@@ -1,6 +1,8 @@
 package com.local.multiplatformdownloader.core.download
 
 import java.net.URL
+import com.local.multiplatformdownloader.core.model.isXhsCdnHost
+import com.local.multiplatformdownloader.core.model.upgradeXhsCdnUrl
 
 /** Detects the saved image extension from content because many platform CDNs omit it. */
 internal fun imageExtension(header: ByteArray, fallback: String): String {
@@ -26,8 +28,9 @@ internal fun secureDownloadUrl(address: String): String {
     val parsed = runCatching { URL(address) }.getOrNull() ?: return address
     val host = parsed.host.lowercase()
     val hasUserInfo = runCatching { parsed.toURI().userInfo != null }.getOrDefault(true)
-    val trustedCdn = host == "xhscdn.com" || host.endsWith(".xhscdn.com") ||
-        host == "vzuu.com" || host.endsWith(".vzuu.com") ||
+    // 舊下載任務可能已儲存 HTTP 圖片網址，下載前再次安全升級。
+    if (isXhsCdnHost(host)) return upgradeXhsCdnUrl(address)
+    val trustedCdn = host == "vzuu.com" || host.endsWith(".vzuu.com") ||
         host == "zhimg.com" || host.endsWith(".zhimg.com")
     if (!parsed.protocol.equals("http", ignoreCase = true) || !trustedCdn || hasUserInfo) {
         return address

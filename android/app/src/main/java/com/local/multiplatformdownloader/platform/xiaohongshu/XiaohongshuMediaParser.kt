@@ -8,6 +8,10 @@ import com.local.multiplatformdownloader.core.model.ParseResult
 import com.local.multiplatformdownloader.core.model.SourcePlatform
 import com.local.multiplatformdownloader.core.model.isRednoteHost
 import com.local.multiplatformdownloader.core.model.isMainlandXiaohongshuHost
+import com.local.multiplatformdownloader.core.model.isRednoteCdnHost
+import com.local.multiplatformdownloader.core.model.isMainlandXhsCdnHost
+import com.local.multiplatformdownloader.core.model.isXhsCdnHost
+import com.local.multiplatformdownloader.core.model.upgradeXhsCdnUrl
 import com.local.multiplatformdownloader.core.network.firstArray
 import com.local.multiplatformdownloader.core.network.firstObject
 import com.local.multiplatformdownloader.core.network.firstString
@@ -203,6 +207,11 @@ internal object XiaohongshuMediaParser {
         val previews = listOf(
             "urlPre", "url_pre", "preview", "urlList", "url_list", "infoList",
         ).flatMap { asUrls(image.opt(it)) }
+        // 國際版用頁面提供嘅真實 CDN 地址，唔假設國內版伺服器有同一份圖片。
+        val suppliedUrls = explicitOriginals + defaults + previews
+        if (suppliedUrls.any { isRednoteCdnHost(parseUri(it)?.host.orEmpty()) }) {
+            return stableDistinct(suppliedUrls)
+        }
         val traceCandidates = image.firstString("traceId", "trace_id")
             .trimStart('/')
             .takeIf(String::isNotBlank)
@@ -396,13 +405,8 @@ internal object XiaohongshuMediaParser {
         return basic.firstString("redId", "red_id")
     }
 
-    fun secureCdnUrl(url: String): String {
-        val uri = parseUri(url) ?: return url
-        val host = uri.host?.lowercase().orEmpty()
-        return if (uri.scheme.equals("http", ignoreCase = true) && host.endsWith(".xhscdn.com")) {
-            URI("https", uri.rawUserInfo, uri.host, uri.port, uri.rawPath, uri.rawQuery, uri.rawFragment).toString()
-        } else url
-    }
+    // 同實際下載共用安全規則，避免預覽及保存對同一網址有不同處理。
+    fun secureCdnUrl(url: String): String = upgradeXhsCdnUrl(url)
 
     fun isDirectVideoUrl(url: String): Boolean {
         val uri = parseUri(url) ?: return false
@@ -412,7 +416,7 @@ internal object XiaohongshuMediaParser {
             "m3u8|/hls(?:[/?#]|$)|[?&](?:format|type|protocol)=hls(?:[&#]|$)|" +
                 "\\.(?:ts|m2ts)(?:[?#]|$)",
         ).containsMatchIn(text)
-        return host.endsWith("xhscdn.com") && !segmented &&
+        return isXhsCdnHost(host) && uri.userInfo == null && !segmented &&
             ("sns-video" in host || ".mp4" in uri.path.orEmpty().lowercase())
     }
 
@@ -458,7 +462,7 @@ internal object XiaohongshuMediaParser {
 
     private fun originalObjectPath(url: String): String {
         val uri = parseUri(url) ?: return ""
-        if (!uri.host.orEmpty().lowercase().endsWith("xhscdn.com")) return ""
+        if (!isMainlandXhsCdnHost(uri.host.orEmpty()) || uri.userInfo != null) return ""
         val path = decodePercent(uri.rawPath.orEmpty()).trimStart('/').substringBefore('!')
         if (path.isBlank()) return ""
         for (marker in listOf("spectrum/", "notes_pre_post/")) {

@@ -8,6 +8,32 @@ internal fun isRednoteHost(host: String): Boolean = host == "rednote.com" || hos
 internal fun isMainlandXiaohongshuHost(host: String): Boolean =
     host == "xiaohongshu.com" || host.endsWith(".xiaohongshu.com")
 
+// 圖片／影片伺服器同登入網站分開驗證，防止誤認相似域名。
+internal fun isRednoteCdnHost(host: String): Boolean =
+    host.equals("rednotecdn.com", true) || host.endsWith(".rednotecdn.com", true)
+
+internal fun isMainlandXhsCdnHost(host: String): Boolean =
+    host.equals("xhscdn.com", true) || host.endsWith(".xhscdn.com", true)
+
+internal fun isXhsCdnHost(host: String): Boolean =
+    isMainlandXhsCdnHost(host) || isRednoteCdnHost(host)
+
+// 只將已知 CDN 嘅 HTTP 升級為 HTTPS；保留原始編碼及簽名參數。
+internal fun upgradeXhsCdnUrl(url: String): String {
+    val uri = runCatching { URI(url) }.getOrNull() ?: return url
+    val host = uri.host.orEmpty()
+    if (!uri.scheme.equals("http", true) || !isXhsCdnHost(host) ||
+        uri.userInfo != null || uri.port !in setOf(-1, 80, 443)
+    ) return url
+    return buildString {
+        append("https://").append(host)
+        if (uri.port == 443) append(":443")
+        append(uri.rawPath.orEmpty())
+        uri.rawQuery?.let { append('?').append(it) }
+        uri.rawFragment?.let { append('#').append(it) }
+    }
+}
+
 enum class SourcePlatform(
     val wireValue: String,
     val displayName: String,

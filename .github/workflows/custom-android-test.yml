@@ -19,6 +19,8 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - name: Verify Android SDK 35
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
@@ -33,13 +35,13 @@ jobs:
       - name: Prepare APK
         run: |
           mkdir -p test-apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk test-apk/MultiPlatformDownloader-Test-v1.0.apk
-          sha256sum test-apk/MultiPlatformDownloader-Test-v1.0.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk test-apk/MultiPlatformDownloader-Test-v1.0.1.apk
+          sha256sum test-apk/MultiPlatformDownloader-Test-v1.0.1.apk
       - name: Upload test APK
         uses: actions/upload-artifact@v4
         with:
-          name: MultiPlatformDownloader-Test-v1.0
-          path: test-apk/MultiPlatformDownloader-Test-v1.0.apk
+          name: MultiPlatformDownloader-Test-v1.0.1
+          path: test-apk/MultiPlatformDownloader-Test-v1.0.1.apk
           if-no-files-found: error
           retention-days: 30
       - name: Upload unit test reports
