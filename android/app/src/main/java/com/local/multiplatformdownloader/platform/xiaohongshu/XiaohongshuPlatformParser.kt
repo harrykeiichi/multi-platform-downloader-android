@@ -8,6 +8,7 @@ import com.local.multiplatformdownloader.core.model.MediaVariant
 import com.local.multiplatformdownloader.core.model.ParseResult
 import com.local.multiplatformdownloader.core.model.ParserAttempt
 import com.local.multiplatformdownloader.core.model.SourcePlatform
+import com.local.multiplatformdownloader.core.model.isMainlandXiaohongshuHost
 import com.local.multiplatformdownloader.core.model.WebPageSnapshot
 import com.local.multiplatformdownloader.platform.zhihu.ZhihuWebSnapshotExtractor
 import com.local.multiplatformdownloader.core.model.extractSupportedSource
@@ -149,20 +150,29 @@ internal class XiaohongshuPlatformParser @Inject constructor(
         }
     }
 
-    private fun requestPage(url: String, cookieHeader: String): ParserHttpResponse {
+    private fun requestPage(
+        url: String,
+        cookieHeader: String,
+        referer: String? = null,
+        timeoutSeconds: Long = 25,
+    ): ParserHttpResponse {
         var currentUrl = securePageUrl(url)
         val redirects = mutableListOf<String>()
         repeat(MAX_PAGE_REDIRECTS + 1) { hop ->
+            // Cookie 原本取自國內版 WebView，唔可以傳去國際版或短網址域名。
+            val requestHost = URI(currentUrl).host.orEmpty().lowercase()
+            val scopedCookie = cookieHeader.takeIf { isMainlandXiaohongshuHost(requestHost) }.orEmpty()
+            val pageHome = XiaohongshuMediaParser.homeUrlFor(currentUrl)
             val response = httpClient.getWithoutRedirects(
                 currentUrl,
                 headers = mapOf(
                     "User-Agent" to XiaohongshuMediaParser.USER_AGENT,
-                    "Referer" to XiaohongshuMediaParser.HOME_URL,
+                    "Referer" to (referer?.takeIf { XiaohongshuMediaParser.homeUrlFor(it) == pageHome } ?: pageHome),
                     "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                     "Accept-Language" to "zh-CN,zh;q=0.9",
                 ),
-                cookieHeader = cookieHeader,
-                timeoutSeconds = 25,
+                cookieHeader = scopedCookie,
+                timeoutSeconds = timeoutSeconds,
             )
             if (response.statusCode !in REDIRECT_STATUS_CODES) {
                 if (response.statusCode !in 200..299) throw ParserHttpStatusException(response.statusCode)
@@ -191,20 +201,19 @@ internal class XiaohongshuPlatformParser @Inject constructor(
             throw PlatformParseException("URL_RESOLVE_FAILED", "小红书返回了无效跳转地址")
         }
         val host = uri.host.orEmpty().lowercase()
-        if (!SourcePlatform.XIAOHONGSHU.matchesHost(host)) {
+        if (uri.userInfo != null || !SourcePlatform.XIAOHONGSHU.matchesHost(host)) {
             throw PlatformParseException("UNSAFE_REDIRECT", "小红书页面跳转到了非受信任域名")
         }
         return when (uri.scheme.orEmpty().lowercase()) {
             "https" -> uri.toString()
-            "http" -> URI(
-                "https",
-                uri.userInfo,
-                host,
-                if (uri.port == 80) -1 else uri.port,
-                uri.path,
-                uri.query,
-                uri.fragment,
-            ).toString()
+            // 原樣保留已編碼嘅查詢參數，避免 xsec_token 喺轉 HTTPS 時被改寫。
+            "http" -> buildString {
+                append("https://").append(host)
+                if (uri.port != -1 && uri.port != 80) append(':').append(uri.port)
+                append(uri.rawPath.orEmpty())
+                uri.rawQuery?.let { append('?').append(it) }
+                uri.rawFragment?.let { append('#').append(it) }
+            }
             else -> throw PlatformParseException("UNSAFE_REDIRECT", "小红书页面返回了不安全的跳转协议")
         }
     }
@@ -218,17 +227,8 @@ internal class XiaohongshuPlatformParser @Inject constructor(
         if (profileUrl.isBlank()) return ""
         if ("xsec_token=" !in profileUrl && cookieHeader.isBlank()) return ""
         return runCatching {
-            val response = httpClient.get(
-                profileUrl,
-                headers = mapOf(
-                    "User-Agent" to XiaohongshuMediaParser.USER_AGENT,
-                    "Referer" to canonicalUrl,
-                    "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                    "Accept-Language" to "zh-CN,zh;q=0.9",
-                ),
-                cookieHeader = cookieHeader,
-                timeoutSeconds = 8,
-            )
+            // 作者頁面同樣逐次驗證跳轉，唔會自動將 Cookie 傳去其他域名。
+            val response = requestPage(profileUrl, cookieHeader, canonicalUrl, timeoutSeconds = 8)
             if (response.statusCode !in 200..299) return@runCatching ""
             XiaohongshuMediaParser.profilePublicAccountId(response.body)
         }.getOrDefault("")

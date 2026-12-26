@@ -119,6 +119,43 @@ class PlatformParsersTest {
     }
 
     @Test
+    fun `rednote redirect remains safe and does not forward mainland cookies`() {
+        val noteId = "64abc123"
+        val targetUrl = "https://www.rednote.com/explore/$noteId?xsec_token=a%2Bb"
+        val page = """
+            <script>window.__INITIAL_STATE__={"note":{"noteDetailMap":{"$noteId":{"note":{
+              "noteId":"$noteId","type":"video","title":"RedNote",
+              "video":{"media":{"stream":{"h264":[{"masterUrl":"https://sns-video-bd.xhscdn.com/video.mp4","width":1080,"height":1920}]}}}
+            }}}}};</script>
+        """.trimIndent()
+        val http = FakeParserHttpClient(
+            responses = ArrayDeque(listOf(
+                response(statusCode = 302, headers = mapOf("Location" to targetUrl.replace("https://", "http://"))),
+                response(finalUrl = targetUrl, body = page),
+            )),
+        )
+        val result = XiaohongshuPlatformParser(http).parse("https://xhslink.cn/example", "web_session=mainland")
+        assertTrue(result.ok)
+        assertEquals(targetUrl, result.canonicalUrl)
+        assertEquals("https://www.rednote.com/", result.referer)
+        assertEquals(listOf("", ""), http.requests.map { it.cookie })
+        assertEquals(targetUrl, http.requests.last().url)
+    }
+
+    @Test
+    fun `rednote lookalike redirect is rejected before requesting it`() {
+        val http = FakeParserHttpClient(
+            responses = ArrayDeque(listOf(
+                response(statusCode = 302, headers = mapOf("Location" to "https://www.rednote.com.evil.example/explore/abc")),
+            )),
+        )
+        val result = XiaohongshuPlatformParser(http).parse("https://xhslink.cn/example", "web_session=mainland")
+        assertEquals("UNSAFE_REDIRECT", result.errorCode)
+        assertEquals(1, http.requests.size)
+        assertEquals("", http.requests.single().cookie)
+    }
+
+    @Test
     fun `xiaohongshu parser retains resolved target when page state is incomplete`() {
         val noteId = "6a29473c0000000022021134"
         val targetUrl = "https://www.xiaohongshu.com/explore/$noteId?xsec_token=token"

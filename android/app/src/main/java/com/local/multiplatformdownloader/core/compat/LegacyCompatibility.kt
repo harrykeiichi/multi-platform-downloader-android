@@ -3,7 +3,8 @@ package com.local.multiplatformdownloader.core.compat
 
 /** Stable names used by current builds. */
 object ProductIdentity {
-    const val DEFAULT_DOWNLOAD_DIRECTORY = "MultiPlatformDownloader"
+    // 測試版使用獨立下載目錄，避免管理原版檔案。
+    const val DEFAULT_DOWNLOAD_DIRECTORY = "MultiPlatformDownloaderTest"
 }
 
 /**
@@ -20,7 +21,6 @@ object LegacyCompatibility {
 
     val readableDownloadDirectories: List<String> = listOf(
         ProductIdentity.DEFAULT_DOWNLOAD_DIRECTORY,
-        DOWNLOAD_DIRECTORY,
     )
 
     private val historicalWorkerPackages = listOf(

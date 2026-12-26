@@ -129,6 +129,7 @@ data class MainUiState(
         SourcePlatform.entries.associateWith { PlatformCredentialState.NOT_DETECTED },
     val updateState: UpdateUiState = UpdateUiState(),
     val questionArchives: Map<String, ZhihuQuestionArchive> = emptyMap(),
+    val incomingShareSequence: Long = 0L,
 )
 
 @HiltViewModel
@@ -202,6 +203,7 @@ class MainViewModel @Inject internal constructor(
         private set(value) = _uiState.update { it.copy(customTreeUri = value) }
 
     private val parseSession = ParseSessionController()
+    private var parseJob: Job? = null
     private val refreshMutex = Mutex()
     private var taskCapabilities = emptyMap<String, TaskCapabilities>()
     private var tasksVisible = false
@@ -279,7 +281,9 @@ class MainViewModel @Inject internal constructor(
     }
 
     fun setIncomingText(text: String) {
-        if (text.isNotBlank()) inputText = text
+        if (text.isNotBlank()) {
+            _uiState.update { it.copy(inputText = text, incomingShareSequence = it.incomingShareSequence + 1) }
+        }
     }
 
     fun clearInput() {
@@ -303,6 +307,8 @@ class MainViewModel @Inject internal constructor(
         val cookieHeader = CookieManager.getInstance()
             .getCookie(source.platform.homeUrl)
             .orEmpty()
+        // 新連結取代舊解析工作，但唔會取消背景下載。
+        parseJob?.cancel()
         parseSession.begin(
             id = UUID.randomUUID().toString(),
             platform = source.platform,
@@ -357,8 +363,12 @@ class MainViewModel @Inject internal constructor(
     private fun startParse(cookieHeader: String, pageSnapshot: WebPageSnapshot? = null) {
         val credentialMode = parseSession.tryStartParsing(cookieHeader) ?: return
         parseState = ParseUiState.Parsing
-        viewModelScope.launch {
-            val result = parser.parse(inputText, cookieHeader, pageSnapshot)
+        val sessionId = parseSession.id
+        val requestText = inputText
+        parseJob = viewModelScope.launch {
+            val result = parser.parse(requestText, cookieHeader, pageSnapshot)
+            // 即使舊請求較遲完成，都唔可以覆蓋新分享嘅結果。
+            if (!isActive || parseSession.id != sessionId) return@launch
             result.parserAttempts.forEach { attempt ->
                 logger.event(
                     parseSession.id,
@@ -466,6 +476,7 @@ class MainViewModel @Inject internal constructor(
     }
 
     fun resetParse() {
+        parseJob?.cancel()
         parseState = ParseUiState.Idle
         parseSession.reset()
     }

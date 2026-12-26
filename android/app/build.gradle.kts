@@ -16,14 +16,12 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        // Published compatibility identity: changing this value makes Android install a
-        // separate app and strands existing Room data, settings, WebView cookies and updates.
-        // The current source namespace is com.local.multiplatformdownloader.
-        applicationId = "com.local.douyindownloader"
+        // 測試版獨立安裝，唔會覆蓋原版資料、設定同登入狀態。
+        applicationId = "com.harrykeiichi.multiplatformdownloader.test"
         minSdk = 29
         targetSdk = 34
         versionCode = 47
-        versionName = "1.8.2"
+        versionName = "1.8.2-test.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

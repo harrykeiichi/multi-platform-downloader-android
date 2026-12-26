@@ -1,5 +1,17 @@
 # Android 多平台下载器
 
+## Custom v1.0 test build
+
+此分支係獨立測試版，唔會取代原作者正式版。APK 由 GitHub Actions 編譯，使用 Debug 簽名，未經 Pixel 實機驗證。測試版嘅登入狀態、任務同下載目錄與正式版分開；請只測試有權下載嘅公開內容。
+
+- 支援 RedNote 正式域名嘅分享及安全跳轉；唔會將國內版 Cookie 傳去其他域名。
+- 分享新連結會重用同一主畫面。
+- 測試版預設目錄：`Download/MultiPlatformDownloaderTest/`。
+- 安裝包識別碼：`com.harrykeiichi.multiplatformdownloader.test`。
+- [GitHub Actions 測試編譯](https://github.com/harrykeiichi/multi-platform-downloader-android/actions)。
+
+以下係原作者正式版說明。
+
 多平台下载器是一款 Android 应用，支持下载多个平台的视频、图片、音频和图文内容。
 
 - 最低系统版本：Android 10

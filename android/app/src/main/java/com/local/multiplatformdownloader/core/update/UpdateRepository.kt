@@ -84,6 +84,14 @@ internal class UpdateRepository @Inject constructor(
     }
 
     suspend fun check(manual: Boolean) = checkMutex.withLock {
+        // 測試版唔應該下載原作者嘅正式版 APK，兩者係獨立應用。
+        if (BuildConfig.APPLICATION_ID == "com.harrykeiichi.multiplatformdownloader.test") {
+            if (manual) _state.value = UpdateUiState(
+                status = UpdateStatus.UP_TO_DATE,
+                message = "Test build: updates via GitHub Actions.",
+            )
+            return@withLock
+        }
         if (_state.value.status == UpdateStatus.DOWNLOADING || _state.value.status == UpdateStatus.VALIDATING) return
         val today = LocalDate.now().toEpochDay()
         val lastCheck = runCatching { settingsRepository.current().lastUpdateCheckEpochDay }
@@ -253,8 +261,12 @@ internal class UpdateRepository @Inject constructor(
     }
 
     fun releasePageRequest(): UpdateLaunchRequest.OpenReleasePage {
-        val url = _state.value.release?.pageUrl
-            ?: "https://github.com/Lyx10000/multi-platform-downloader-android/releases/latest"
+        val url = if (BuildConfig.APPLICATION_ID == "com.harrykeiichi.multiplatformdownloader.test") {
+            "https://github.com/harrykeiichi/multi-platform-downloader-android/actions"
+        } else {
+            _state.value.release?.pageUrl
+                ?: "https://github.com/Lyx10000/multi-platform-downloader-android/releases/latest"
+        }
         return UpdateLaunchRequest.OpenReleasePage(
             Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )

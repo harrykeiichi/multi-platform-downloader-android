@@ -12,19 +12,19 @@ import org.junit.Test
 class LegacyCompatibilityTest {
     @Test
     fun `current and legacy identities remain deliberately distinct`() {
-        assertEquals("MultiPlatformDownloader", ProductIdentity.DEFAULT_DOWNLOAD_DIRECTORY)
+        assertEquals("MultiPlatformDownloaderTest", ProductIdentity.DEFAULT_DOWNLOAD_DIRECTORY)
         assertEquals("com.local.douyindownloader", LegacyCompatibility.PUBLISHED_APPLICATION_ID)
         assertEquals("DouyinDownloader", LegacyCompatibility.DOWNLOAD_DIRECTORY)
         assertNotEquals(ProductIdentity.DEFAULT_DOWNLOAD_DIRECTORY, LegacyCompatibility.DOWNLOAD_DIRECTORY)
     }
 
     @Test
-    fun `storage lookup checks current root before legacy root`() {
+    fun `test storage lookup uses only the isolated root`() {
         assertEquals(
-            listOf("MultiPlatformDownloader", "DouyinDownloader"),
+            listOf("MultiPlatformDownloaderTest"),
             LegacyCompatibility.readableDownloadDirectories,
         )
-        assertTrue(LegacyCompatibility.readableDownloadDirectories.distinct().size == 2)
+        assertTrue(LegacyCompatibility.readableDownloadDirectories.distinct().size == 1)
     }
 
     @Test

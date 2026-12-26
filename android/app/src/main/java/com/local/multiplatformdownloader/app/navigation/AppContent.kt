@@ -176,6 +176,10 @@ internal fun DownloaderApp(
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+    // 重用主畫面時，收到新分享就返回解析頁面。
+    LaunchedEffect(uiState.incomingShareSequence) {
+        if (uiState.incomingShareSequence > 0L) destination = 0
+    }
     LaunchedEffect(uiState.message) {
         if (uiState.message.isNotBlank()) snackbar.showSnackbar(viewModel.consumeMessage())
     }

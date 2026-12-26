@@ -23,6 +23,10 @@ class SourcePlatformTest {
             SourcePlatform.fromUrl("https://www.xiaohongshu.com/explore/abc"),
         )
         assertEquals(SourcePlatform.XIAOHONGSHU, SourcePlatform.fromUrl("https://xhslink.cn/abc"))
+        assertEquals(SourcePlatform.XIAOHONGSHU, SourcePlatform.fromUrl("https://www.rednote.com/explore/abc"))
+        assertEquals(SourcePlatform.XIAOHONGSHU, SourcePlatform.fromUrl("https://rednote.com/explore/abc"))
+        assertNull(SourcePlatform.fromUrl("https://www.rednote.com.evil.example/explore/abc"))
+        assertNull(SourcePlatform.fromUrl("https://evilrednote.com/explore/abc"))
         assertEquals(SourcePlatform.ZHIHU, SourcePlatform.fromUrl("https://zhuanlan.zhihu.com/p/123"))
         assertEquals(SourcePlatform.ZHIHU, SourcePlatform.fromUrl("https://www.zhihu.com/zvideo/123"))
         assertEquals(SourcePlatform.X, SourcePlatform.fromUrl("https://x.com/i/status/123"))

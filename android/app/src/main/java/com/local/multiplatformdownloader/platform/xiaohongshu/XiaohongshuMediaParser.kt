@@ -6,6 +6,8 @@ import com.local.multiplatformdownloader.core.model.MediaKind
 import com.local.multiplatformdownloader.core.model.MediaVariant
 import com.local.multiplatformdownloader.core.model.ParseResult
 import com.local.multiplatformdownloader.core.model.SourcePlatform
+import com.local.multiplatformdownloader.core.model.isRednoteHost
+import com.local.multiplatformdownloader.core.model.isMainlandXiaohongshuHost
 import com.local.multiplatformdownloader.core.network.firstArray
 import com.local.multiplatformdownloader.core.network.firstObject
 import com.local.multiplatformdownloader.core.network.firstString
@@ -31,13 +33,17 @@ internal object XiaohongshuMediaParser {
     data class TargetNoteMatch(val note: JSONObject, val strategy: String)
 
     const val HOME_URL = "https://www.xiaohongshu.com/"
+    const val REDNOTE_HOME_URL = "https://www.rednote.com/"
+
+    // 按已驗證嘅頁面域名選擇對應網站。
+    fun homeUrlFor(url: String): String =
+        if (isRednoteHost(parseUri(url)?.host.orEmpty().lowercase())) REDNOTE_HOME_URL else HOME_URL
     const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0"
 
     private val shareUrlPattern = Regex(
-        "https?://(?:[a-z0-9-]+\\.)*(?:xiaohongshu\\.com|xhslink\\.(?:cn|com))" +
-            "[^\\s，。；：！？）】》]*",
+        "https?://[^\\s，。；：！？）】》]+",
         RegexOption.IGNORE_CASE,
     )
     private val noteIdPatterns = listOf(
@@ -57,10 +63,17 @@ internal object XiaohongshuMediaParser {
         "https://sns-img-qn.xhscdn.com",
     )
 
-    fun isShare(value: String): Boolean = shareUrlPattern.containsMatchIn(value)
+    // 先擷取完整網址，再驗證真正嘅主機名稱，避免誤認假冒域名。
+    private fun findShareUrl(value: String): String? = shareUrlPattern.findAll(value)
+        .map { it.value.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}', '。', '，', '；', '：', '！', '？', '》', '】') }
+        .firstOrNull { url ->
+            val uri = parseUri(url)
+            uri != null && uri.userInfo == null && SourcePlatform.fromUrl(url) == SourcePlatform.XIAOHONGSHU
+        }
 
-    fun extractShareUrl(value: String): String = shareUrlPattern.find(value)?.value
-        ?.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}', '。', '，', '；', '：', '！', '？', '》', '】')
+    fun isShare(value: String): Boolean = findShareUrl(value) != null
+
+    fun extractShareUrl(value: String): String = findShareUrl(value)
         ?: throw PlatformParseException("UNSUPPORTED_URL", "没有找到小红书链接")
 
     fun redirectTarget(url: String): String {
@@ -320,7 +333,7 @@ internal object XiaohongshuMediaParser {
             platform = SourcePlatform.XIAOHONGSHU,
             contentId = noteId,
             canonicalUrl = canonicalUrl,
-            referer = HOME_URL,
+            referer = homeUrlFor(canonicalUrl),
             kind = if (isVideo) MediaKind.VIDEO else MediaKind.IMAGE,
             author = user.firstString("nickname", "nickName", "nick_name", "name"),
             authorAccountId = user.firstString("redId", "red_id"),
@@ -364,7 +377,7 @@ internal object XiaohongshuMediaParser {
             ?.get("xsec_token")
             ?.firstOrNull()
             .orEmpty()
-        val base = "${HOME_URL}user/profile/${encodeQuery(userId)}"
+        val base = "${homeUrlFor(canonicalUrl)}user/profile/${encodeQuery(userId)}"
         return if (token.isBlank()) base else {
             "$base?xsec_token=${encodeQuery(token)}&xsec_source=pc_note"
         }
@@ -635,8 +648,10 @@ internal object XiaohongshuMediaParser {
     private fun decodePercent(value: String): String = decodeQuery(value.replace("+", "%2B"))
 
     private fun isXiaohongshuPage(url: String): Boolean {
-        val host = parseUri(url)?.host?.lowercase().orEmpty()
-        return host == "xiaohongshu.com" || host.endsWith(".xiaohongshu.com")
+        val uri = parseUri(url) ?: return false
+        val host = uri.host.orEmpty().lowercase()
+        return uri.userInfo == null && uri.scheme.orEmpty().lowercase() in setOf("http", "https") &&
+            (isMainlandXiaohongshuHost(host) || isRednoteHost(host))
     }
 
     private fun parseUri(url: String): URI? = runCatching { URI(url) }.getOrNull()

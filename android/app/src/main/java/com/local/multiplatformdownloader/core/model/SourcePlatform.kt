@@ -2,6 +2,12 @@ package com.local.multiplatformdownloader.core.model
 
 import java.net.URI
 
+// 國際版只允許已知正式域名，唔接受相似或任意子域名。
+internal fun isRednoteHost(host: String): Boolean = host == "rednote.com" || host == "www.rednote.com"
+
+internal fun isMainlandXiaohongshuHost(host: String): Boolean =
+    host == "xiaohongshu.com" || host.endsWith(".xiaohongshu.com")
+
 enum class SourcePlatform(
     val wireValue: String,
     val displayName: String,
@@ -62,7 +68,7 @@ enum class SourcePlatform(
     fun matchesHost(host: String): Boolean = when (this) {
         DOUYIN -> host == "douyin.com" || host.endsWith(".douyin.com") ||
             host == "iesdouyin.com" || host.endsWith(".iesdouyin.com")
-        XIAOHONGSHU -> host == "xiaohongshu.com" || host.endsWith(".xiaohongshu.com") ||
+        XIAOHONGSHU -> isMainlandXiaohongshuHost(host) || isRednoteHost(host) ||
             host == "xhslink.cn" || host.endsWith(".xhslink.cn") ||
             host == "xhslink.com" || host.endsWith(".xhslink.com")
         ZHIHU -> host == "zhihu.com" || host.endsWith(".zhihu.com")

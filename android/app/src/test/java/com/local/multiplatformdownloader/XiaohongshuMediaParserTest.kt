@@ -27,6 +27,27 @@ class XiaohongshuMediaParserTest {
     }
 
     @Test
+    fun `international share links and redirect targets are validated`() {
+        val url = "https://www.rednote.com/explore/abc?xsec_token=a%2Bb"
+        assertEquals(url, XiaohongshuMediaParser.extractShareUrl("Copy $url。"))
+        assertFalse(XiaohongshuMediaParser.isShare("https://rednote.com.evil.example/explore/abc"))
+        assertFalse(XiaohongshuMediaParser.isShare("https://evil.example@www.rednote.com/explore/abc"))
+        assertEquals(
+            "https://www.rednote.com/explore/abc",
+            XiaohongshuMediaParser.redirectTarget("https://www.rednote.com/login?redirectPath=%2Fexplore%2Fabc"),
+        )
+        assertEquals(
+            "",
+            XiaohongshuMediaParser.redirectTarget("https://www.rednote.com/login?redirectPath=https%3A%2F%2Frednote.com.evil.example%2Fexplore%2Fabc"),
+        )
+        val note = JSONObject().put("user", JSONObject().put("userId", "author"))
+        assertEquals(
+            "https://www.rednote.com/user/profile/author?xsec_token=a%2Bb&xsec_source=pc_note",
+            XiaohongshuMediaParser.authorProfileUrl(note, url),
+        )
+    }
+
+    @Test
     fun `extracts initial state without replacing text inside strings`() {
         val page = """
             <script>window.__INITIAL_STATE__={"note":{"text":"{undefined}","missing":undefined}};</script>

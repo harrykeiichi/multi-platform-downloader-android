@@ -38,7 +38,8 @@ class MainActivity : ComponentActivity() {
         frameMetricsThread.start()
         frameMetricsHandler = Handler(frameMetricsThread.looper)
         enableEdgeToEdge()
-        handleIntent(intent)
+        // 畫面重建時唔需要重複解析上一次分享。
+        if (savedInstanceState == null) handleIntent(intent)
         setContent {
             DownloaderTheme {
                 DownloaderApp(viewModel, creatorViewModel, questionArchiveViewModel)
