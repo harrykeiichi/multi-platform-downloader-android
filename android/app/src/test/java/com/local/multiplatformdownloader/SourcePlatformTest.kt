@@ -1,6 +1,8 @@
 package com.local.multiplatformdownloader
 
 import com.local.multiplatformdownloader.core.model.SourcePlatform
+import com.local.multiplatformdownloader.core.model.isTrustedRednoteWebUrl
+import com.local.multiplatformdownloader.core.model.isRednoteLoginUrl
 import com.local.multiplatformdownloader.core.model.WebNavigationTarget
 import com.local.multiplatformdownloader.core.model.classifyWebNavigation
 import com.local.multiplatformdownloader.core.model.extractSupportedSource
@@ -15,6 +17,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SourcePlatformTest {
+    // 官方登入導航只接受指定 HTTPS 網域，拒絕相似主機同非標準埠。
+    @Test
+    fun `international login URL validation is strict`() {
+        assertTrue(isTrustedRednoteWebUrl("https://www.rednote.com/login"))
+        assertTrue(isTrustedRednoteWebUrl("https://rednote.com/"))
+        assertTrue(isRednoteLoginUrl("https://www.rednote.com/login?next=%2F"))
+        assertFalse(isRednoteLoginUrl("https://www.rednote.com/explore/abc"))
+        assertFalse(isTrustedRednoteWebUrl("https://www.rednote.com.evil.example/login"))
+        assertFalse(isTrustedRednoteWebUrl("http://www.rednote.com/login"))
+        assertFalse(isTrustedRednoteWebUrl("https://user@www.rednote.com/login"))
+        assertFalse(isTrustedRednoteWebUrl("https://www.rednote.com:8443/login"))
+    }
+
     @Test
     fun detectsSupportedHostsWithoutAcceptingLookalikes() {
         assertEquals(SourcePlatform.DOUYIN, SourcePlatform.fromUrl("https://v.douyin.com/abc"))

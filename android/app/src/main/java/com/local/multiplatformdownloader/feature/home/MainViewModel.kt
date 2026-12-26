@@ -14,6 +14,8 @@ import com.local.multiplatformdownloader.core.model.MediaAttachmentKind
 import com.local.multiplatformdownloader.core.model.MediaVariant
 import com.local.multiplatformdownloader.core.model.ParseResult
 import com.local.multiplatformdownloader.core.model.SourcePlatform
+import com.local.multiplatformdownloader.core.model.RednoteCookies
+import com.local.multiplatformdownloader.core.model.REDNOTE_HOME_URL
 import com.local.multiplatformdownloader.core.model.StorageMode
 import com.local.multiplatformdownloader.core.model.TaskOutput
 import com.local.multiplatformdownloader.core.model.TaskRecord
@@ -360,13 +362,17 @@ class MainViewModel @Inject internal constructor(
         startParse(cookieHeader, pageSnapshot)
     }
 
-    private fun startParse(cookieHeader: String, pageSnapshot: WebPageSnapshot? = null) {
-        val credentialMode = parseSession.tryStartParsing(cookieHeader) ?: return
+    private fun startParse(
+        cookieHeader: String,
+        pageSnapshot: WebPageSnapshot? = null,
+        rednoteCookies: RednoteCookies = RednoteCookies(),
+    ) {
+        val credentialMode = parseSession.tryStartParsing(cookieHeader, rednoteCookies.hasAny) ?: return
         parseState = ParseUiState.Parsing
         val sessionId = parseSession.id
         val requestText = inputText
         parseJob = viewModelScope.launch {
-            val result = parser.parse(requestText, cookieHeader, pageSnapshot)
+            val result = parser.parse(requestText, cookieHeader, pageSnapshot, rednoteCookies)
             // 即使舊請求較遲完成，都唔可以覆蓋新分享嘅結果。
             if (!isActive || parseSession.id != sessionId) return@launch
             result.parserAttempts.forEach { attempt ->
@@ -393,7 +399,22 @@ class MainViewModel @Inject internal constructor(
                     put("content_id", result.contentId)
                 })
             }
-            val fallbackMode = nextParserCredentialMode(
+            // 只有 RedNote 明確要求登入，先讀取自己域名嘅 WebView 憑證。
+            // 每次分享最多自動嘗試一次；失敗後交畀用戶決定，唔會循環請求。
+            if (!result.ok && result.errorCode == "REDNOTE_LOGIN_REQUIRED" &&
+                !parseSession.rednoteRetryAttempted
+            ) {
+                val saved = rednoteCookiesFromWebView()
+                if (saved.hasAny) {
+                    parseSession.markRednoteRetryAttempted()
+                    logger.event(parseSession.id, "COOKIE", "REDNOTE_SESSION_RETRY", JSONObject().put("present", true))
+                    startParse("", rednoteCookies = saved)
+                    refreshLogs()
+                    return@launch
+                }
+            }
+            val rednoteFlow = result.errorCode.startsWith("REDNOTE_") || rednoteCookies.hasAny
+            val fallbackMode = if (rednoteFlow) null else nextParserCredentialMode(
                 platform = parseSession.platform,
                 errorCode = result.errorCode,
                 currentMode = credentialMode,
@@ -417,7 +438,7 @@ class MainViewModel @Inject internal constructor(
                 refreshLogs()
                 return@launch
             }
-            if (shouldRefreshCookieEnvironment(
+            if (!rednoteFlow && shouldRefreshCookieEnvironment(
                     result.errorCode,
                     parseSession.environmentRefreshAttempted,
                     parseSession.platform,
@@ -468,6 +489,27 @@ class MainViewModel @Inject internal constructor(
             }
             refreshLogs()
         }
+    }
+
+    private fun rednoteCookiesFromWebView(): RednoteCookies {
+        val manager = CookieManager.getInstance()
+        return RednoteCookies(
+            www = manager.getCookie(REDNOTE_HOME_URL).orEmpty(),
+            apex = manager.getCookie("https://rednote.com/").orEmpty(),
+        )
+    }
+
+    // 只喺用戶完成官方登入並撳 Continue 之後，重試當前作品一次。
+    fun retryRednoteAfterLogin() {
+        if ((parseState as? ParseUiState.Error)?.code != "REDNOTE_LOGIN_REQUIRED") return
+        CookieManager.getInstance().flush()
+        val saved = rednoteCookiesFromWebView()
+        if (!saved.hasAny) {
+            parseState = ParseUiState.Error("REDNOTE_LOGIN_REQUIRED", "No RedNote session found. Please finish signing in first.")
+            return
+        }
+        parseSession.markRednoteRetryAttempted()
+        startParse("", rednoteCookies = saved)
     }
 
     fun retryParse() {

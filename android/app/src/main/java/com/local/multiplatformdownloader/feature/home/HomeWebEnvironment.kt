@@ -7,6 +7,8 @@ import com.local.multiplatformdownloader.core.model.MediaAttachmentKind
 import com.local.multiplatformdownloader.core.model.MediaKind
 import com.local.multiplatformdownloader.core.model.ParseResult
 import com.local.multiplatformdownloader.core.model.SourcePlatform
+import com.local.multiplatformdownloader.core.model.REDNOTE_LOGIN_URL
+import com.local.multiplatformdownloader.core.model.isTrustedRednoteWebUrl
 import com.local.multiplatformdownloader.core.model.WebNavigationTarget
 import com.local.multiplatformdownloader.core.model.WebPageSnapshot
 import com.local.multiplatformdownloader.core.model.classifyWebNavigation
@@ -209,6 +211,7 @@ private fun PlatformWebView(
     onLoginAssistResult: (String, String) -> Unit = { _, _ -> },
     onMainFrameError: (String, Int, String) -> Unit = { _, _, _ -> },
     onExternalNavigationFailed: (String) -> Unit = {},
+    restrictToRednote: Boolean = false,
 ) {
     AndroidView(
         modifier = modifier,
@@ -256,7 +259,7 @@ private fun PlatformWebView(
                 overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
                 CookieManager.getInstance().apply {
                     setAcceptCookie(true)
-                    setAcceptThirdPartyCookies(currentWebView, true)
+                    setAcceptThirdPartyCookies(currentWebView, !restrictToRednote)
                 }
                 webChromeClient = object : WebChromeClient() {
                     override fun onConsoleMessage(message: ConsoleMessage): Boolean {
@@ -283,6 +286,15 @@ private fun PlatformWebView(
                                 onReady(source, null)
                             }
                         }, delayMs)
+                    }
+
+                    override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                        if (restrictToRednote && !isTrustedRednoteWebUrl(url)) {
+                            view.stopLoading()
+                            onExternalNavigationFailed("Navigation outside the official RedNote site was blocked.")
+                            return
+                        }
+                        super.onPageStarted(view, url, favicon)
                     }
 
                     override fun onPageFinished(view: WebView, finishedUrl: String) {
@@ -334,6 +346,13 @@ private fun PlatformWebView(
                         request: WebResourceRequest,
                     ): Boolean {
                         val requestedUrl = request.url.toString()
+                        // RedNote 獨立登入唔開啟未知外部頁面或 App，避免憑證流向其他網站。
+                        if (restrictToRednote) {
+                            if (!request.isForMainFrame) return classifyWebNavigation(requestedUrl) != WebNavigationTarget.WEB
+                            if (isTrustedRednoteWebUrl(requestedUrl)) return false
+                            onExternalNavigationFailed("Navigation outside the official RedNote site was blocked.")
+                            return true
+                        }
                         val secureUrl = upgradePlatformCleartextUrl(requestedUrl, platform)
                         if (secureUrl != null) {
                             view.loadUrl(secureUrl)
@@ -422,10 +441,14 @@ internal fun FullScreenWebEnvironment(
     onLoginAssistResult: (String, String) -> Unit,
     onPageError: (String, Int, String) -> Unit,
     onExternalNavigationFailed: (String) -> Unit,
+    rednoteLogin: Boolean = false,
+    onRednoteComplete: () -> Unit = onDismiss,
 ) {
     BackHandler(onBack = onDismiss)
     val instagram = platform == SourcePlatform.INSTAGRAM
-    val startUrl = remember(platform) { loginEnvironmentStartUrl(platform, credentialState) }
+    val startUrl = remember(platform, rednoteLogin) {
+        if (rednoteLogin) REDNOTE_LOGIN_URL else loginEnvironmentStartUrl(platform, credentialState)
+    }
     var reloadGeneration by remember(platform) { mutableStateOf(0) }
     var pageRendered by remember(platform, reloadGeneration) { mutableStateOf(false) }
     var pageFailed by remember(platform, reloadGeneration) { mutableStateOf(false) }
@@ -441,7 +464,10 @@ internal fun FullScreenWebEnvironment(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("${platform.displayName}登录环境") },
+                title = { Text(if (rednoteLogin) "RedNote sign-in" else "${platform.displayName}登录环境") },
+                actions = {
+                    if (rednoteLogin) TextButton(onClick = onRednoteComplete) { Text("Continue") }
+                },
                 navigationIcon = {
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Default.Clear, contentDescription = "关闭登录环境")
@@ -483,15 +509,25 @@ internal fun FullScreenWebEnvironment(
                 }
                 if (!pageFailed && !slowLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            key(platform, reloadGeneration) {
+            if (rednoteLogin) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Sign in on the official RedNote website, then tap Continue.",
+                        modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { reloadGeneration += 1 }) { Text("Reload") }
+                }
+            }
+            key(platform, rednoteLogin, reloadGeneration) {
                 PlatformWebView(
                     platform = platform,
                     url = startUrl,
                     onReady = { _, _ -> },
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     autoContinue = false,
-                    desktopMode = shouldUseDesktopLoginMode(platform),
-                    assistLoginViewport = shouldAssistLoginViewport(platform),
+                    desktopMode = !rednoteLogin && shouldUseDesktopLoginMode(platform),
+                    assistLoginViewport = !rednoteLogin && shouldAssistLoginViewport(platform),
+                    restrictToRednote = rednoteLogin,
                     onPageFinishedEvent = onPageFinished,
                     onLoginAssistResult = { url, result ->
                         if (instagram) {

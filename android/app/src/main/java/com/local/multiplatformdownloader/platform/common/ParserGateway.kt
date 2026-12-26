@@ -1,6 +1,7 @@
 package com.local.multiplatformdownloader.platform.common
 
 import com.local.multiplatformdownloader.core.model.ParseResult
+import com.local.multiplatformdownloader.core.model.RednoteCookies
 import com.local.multiplatformdownloader.core.model.WebPageSnapshot
 
 import kotlinx.coroutines.Dispatchers
@@ -16,10 +17,11 @@ class ParserGateway @Inject constructor(
         shareText: String,
         cookieHeader: String,
         pageSnapshot: WebPageSnapshot? = null,
+        rednoteCookies: RednoteCookies = RednoteCookies(),
     ): ParseResult =
         withContext(Dispatchers.IO) {
             try {
-                router.parse(shareText, cookieHeader, pageSnapshot)
+                router.parse(shareText, cookieHeader, pageSnapshot, rednoteCookies)
             } catch (error: Throwable) {
                 ParseResult(
                     ok = false,

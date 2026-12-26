@@ -2,6 +2,7 @@ package com.local.multiplatformdownloader.platform.common
 
 import com.local.multiplatformdownloader.core.model.MediaVariant
 import com.local.multiplatformdownloader.core.model.ParseResult
+import com.local.multiplatformdownloader.core.model.RednoteCookies
 import com.local.multiplatformdownloader.core.model.SourcePlatform
 import com.local.multiplatformdownloader.core.model.WebPageSnapshot
 import com.local.multiplatformdownloader.core.model.extractSupportedSource
@@ -27,7 +28,7 @@ internal interface PlatformParser {
 @Singleton
 class KotlinParserRouter @Inject internal constructor(
     douyinParser: DouyinPlatformParser,
-    xiaohongshuParser: XiaohongshuPlatformParser,
+    private val xiaohongshuParser: XiaohongshuPlatformParser,
     zhihuParser: ZhihuPlatformParser,
     xParser: XPlatformParser,
     instagramParser: InstagramPlatformParser,
@@ -40,9 +41,14 @@ class KotlinParserRouter @Inject internal constructor(
         shareText: String,
         cookieHeader: String,
         pageSnapshot: WebPageSnapshot? = null,
+        rednoteCookies: RednoteCookies = RednoteCookies(),
     ): ParseResult {
         val source = extractSupportedSource(shareText)
             ?: return parseFailure(SourcePlatform.DOUYIN, "UNSUPPORTED_URL", "没有找到支持的作品链接")
+        // RedNote 憑證只可交畀小紅書解析器，其他平台維持原本流程。
+        if (source.platform == SourcePlatform.XIAOHONGSHU) {
+            return xiaohongshuParser.parseWithRednoteCookies(shareText, cookieHeader, pageSnapshot, rednoteCookies)
+        }
         return parsers.getValue(source.platform).parse(shareText, cookieHeader, pageSnapshot)
     }
 }

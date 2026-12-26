@@ -81,6 +81,8 @@ internal class ParseSessionController {
     val credentialAttempts: MutableSet<ParserCredentialMode> = mutableSetOf()
     var parsingStarted: Boolean = false
         private set
+    var rednoteRetryAttempted: Boolean = false
+        private set
     var environmentRefreshAttempted: Boolean = false
         private set
 
@@ -97,13 +99,14 @@ internal class ParseSessionController {
         this.supportsPageSnapshot = supportsPageSnapshot
         this.storedCookieHeader = storedCookieHeader
         credentialAttempts.clear()
+        rednoteRetryAttempted = false
         parsingStarted = false
         environmentRefreshAttempted = false
     }
 
-    fun tryStartParsing(cookieHeader: String): ParserCredentialMode? {
+    fun tryStartParsing(cookieHeader: String, hasRednoteCookies: Boolean = false): ParserCredentialMode? {
         if (parsingStarted) return null
-        val credentialMode = if (cookieHeader.isBlank()) {
+        val credentialMode = if (cookieHeader.isBlank() && !hasRednoteCookies) {
             ParserCredentialMode.ANONYMOUS
         } else {
             ParserCredentialMode.STORED_COOKIE
@@ -111,6 +114,12 @@ internal class ParseSessionController {
         credentialAttempts += credentialMode
         parsingStarted = true
         return credentialMode
+    }
+
+    // 同一次分享最多用已儲存嘅 RedNote 憑證自動重試一次。
+    fun markRednoteRetryAttempted() {
+        rednoteRetryAttempted = true
+        parsingStarted = false
     }
 
     fun stopParsing() {
@@ -127,6 +136,7 @@ internal class ParseSessionController {
     }
 
     fun reset() {
+        rednoteRetryAttempted = false
         parsingStarted = false
         environmentRefreshAttempted = false
     }

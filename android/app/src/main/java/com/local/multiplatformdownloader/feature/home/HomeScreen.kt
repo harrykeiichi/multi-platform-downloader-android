@@ -45,6 +45,7 @@ internal fun HomeScreen(
     onShowTasks: (String?) -> Unit,
     onShowCreators: () -> Unit,
     onOpenLoginEnvironment: (SourcePlatform) -> Unit,
+    onOpenRednoteLogin: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     if (
@@ -147,6 +148,7 @@ internal fun HomeScreen(
                 PlatformCredentialCard(
                     states = uiState.platformCredentialStates,
                     onOpenLoginEnvironment = onOpenLoginEnvironment,
+                    onOpenRednoteLogin = { onOpenRednoteLogin(false) },
                 )
             }
             if (uiState.tasks.isNotEmpty()) {
@@ -213,6 +215,7 @@ internal fun HomeScreen(
                 onBack = viewModel::resetParse,
             )
         }
-        is ParseUiState.Error -> ErrorScreen(state, viewModel::retryParse, viewModel::resetParse)
+        is ParseUiState.Error -> ErrorScreen(state, viewModel::retryParse, viewModel::resetParse,
+            onRednoteLogin = { onOpenRednoteLogin(true) })
     }
 }

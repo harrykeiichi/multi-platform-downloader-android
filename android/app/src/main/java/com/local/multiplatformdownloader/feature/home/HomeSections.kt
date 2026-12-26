@@ -128,6 +128,7 @@ internal fun CreatorSearchContent(
 internal fun PlatformCredentialCard(
     states: Map<SourcePlatform, PlatformCredentialState>,
     onOpenLoginEnvironment: (SourcePlatform) -> Unit,
+    onOpenRednoteLogin: () -> Unit,
 ) {
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -165,6 +166,16 @@ internal fun PlatformCredentialCard(
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
+            }
+            HorizontalDivider()
+            // 國際版使用自己嘅官方登入頁；唔將中國版登入狀態當成國際版狀態。
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenRednoteLogin).padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("RedNote (International)", style = MaterialTheme.typography.labelLarge)
+                Text("Sign in", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
             }
             Text(
                 "登录状态会联网验证；未登录时部分作品可能解析失败。点击平台可登录或刷新环境。",

@@ -9,6 +9,9 @@ import com.local.multiplatformdownloader.core.model.ParseResult
 import com.local.multiplatformdownloader.core.model.ParserAttempt
 import com.local.multiplatformdownloader.core.model.SourcePlatform
 import com.local.multiplatformdownloader.core.model.isMainlandXiaohongshuHost
+import com.local.multiplatformdownloader.core.model.RednoteCookies
+import com.local.multiplatformdownloader.core.model.isRednoteHost
+import com.local.multiplatformdownloader.core.model.isRednoteLoginUrl
 import com.local.multiplatformdownloader.core.model.WebPageSnapshot
 import com.local.multiplatformdownloader.platform.zhihu.ZhihuWebSnapshotExtractor
 import com.local.multiplatformdownloader.core.model.extractSupportedSource
@@ -31,6 +34,8 @@ import com.local.multiplatformdownloader.platform.zhihu.ZhihuSourceResolver
 
 import org.json.JSONObject
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -52,6 +57,13 @@ internal class XiaohongshuPlatformParser @Inject constructor(
         shareText: String,
         cookieHeader: String,
         pageSnapshot: WebPageSnapshot?,
+    ): ParseResult = parseWithRednoteCookies(shareText, cookieHeader, pageSnapshot, RednoteCookies())
+
+    internal fun parseWithRednoteCookies(
+        shareText: String,
+        cookieHeader: String,
+        pageSnapshot: WebPageSnapshot?,
+        rednoteCookies: RednoteCookies,
     ): ParseResult {
         var resolvedCanonicalUrl = ""
         var resolvedNoteId = ""
@@ -59,20 +71,23 @@ internal class XiaohongshuPlatformParser @Inject constructor(
             val sourceUrl = XiaohongshuMediaParser.extractShareUrl(shareText)
             var response: ParserHttpResponse? = null
             var canonicalUrl = pageSnapshot?.finalUrl.orEmpty()
+            if (isRednoteLoginUrl(canonicalUrl)) throw rednoteLoginRequired()
             var state = pageSnapshot?.takeIf { snapshot ->
                 SourcePlatform.XIAOHONGSHU.matchesHost(
                     runCatching { java.net.URI(snapshot.finalUrl).host.orEmpty() }.getOrDefault(""),
                 )
             }?.initialData?.let(XiaohongshuMediaParser::parseStatePayload)
             if (state == null) {
-                response = requestPage(sourceUrl, cookieHeader)
+                response = requestPage(sourceUrl, cookieHeader, rednoteCookies = rednoteCookies)
                 canonicalUrl = response.finalUrl
                 XiaohongshuMediaParser.redirectTarget(canonicalUrl).takeIf(String::isNotBlank)?.let { target ->
-                    response = requestPage(target, cookieHeader)
+                    response = requestPage(target, cookieHeader, rednoteCookies = rednoteCookies)
                     canonicalUrl = response.finalUrl
                 }
             }
             resolvedCanonicalUrl = canonicalUrl
+            // 登入頁面冇作品 ID；先辨認登入要求，唔好誤報為短網址解析失敗。
+            if (isRednoteLoginUrl(canonicalUrl)) throw rednoteLoginRequired()
             val noteId = XiaohongshuMediaParser.noteIdFromUrl(canonicalUrl)
                 .ifBlank { XiaohongshuMediaParser.noteIdFromUrl(sourceUrl) }
             resolvedNoteId = noteId
@@ -93,6 +108,7 @@ internal class XiaohongshuPlatformParser @Inject constructor(
                 throw PlatformParseException("CONTENT_UNAVAILABLE", "小红书笔记$unavailable")
             }
             if ("/login" in canonicalUrl || "登录后查看" in pageBody) {
+                if (isRednoteHost(URI(canonicalUrl).host.orEmpty().lowercase())) throw rednoteLoginRequired()
                 throw PlatformParseException("LOGIN_REQUIRED", "请返回首页点击小红书登录状态")
             }
             state = state ?: XiaohongshuMediaParser.extractInitialState(pageBody)
@@ -103,7 +119,7 @@ internal class XiaohongshuPlatformParser @Inject constructor(
             val normalized = XiaohongshuMediaParser.normalizeNote(note, noteId, canonicalUrl)
             val enriched = if (normalized.authorAccountId.isNotBlank()) normalized else {
                 normalized.copy(
-                    authorAccountId = fetchPublicAccountId(note, canonicalUrl, cookieHeader),
+                    authorAccountId = fetchPublicAccountId(note, canonicalUrl, cookieHeader, rednoteCookies),
                 )
             }
             enriched.copy(
@@ -123,6 +139,9 @@ internal class XiaohongshuPlatformParser @Inject constructor(
             parseFailure(platform, error.code, error.message.orEmpty()).copy(
                 canonicalUrl = resolvedCanonicalUrl,
                 contentId = resolvedNoteId,
+                parserAttempts = if (error.statusCode > 0) listOf(
+                    ParserAttempt(strategy = "page_request", selected = false, statusCode = error.statusCode, errorCode = error.code),
+                ) else emptyList(),
             )
         } catch (error: ParserHttpStatusException) {
             parseFailure(
@@ -144,24 +163,40 @@ internal class XiaohongshuPlatformParser @Inject constructor(
                 ),
             )
         } catch (error: IOException) {
-            parseFailure(platform, "NETWORK", "网络请求失败：${error.javaClass.simpleName}")
+            val timeout = !Thread.currentThread().isInterrupted &&
+                (error is SocketTimeoutException || error is InterruptedIOException &&
+                    error.message.orEmpty().contains("timeout", ignoreCase = true))
+            if (timeout) {
+                parseFailure(platform, "NETWORK_TIMEOUT", "RedNote / Xiaohongshu took too long to respond. Please try again later.")
+            } else if (error is InterruptedIOException) {
+                parseFailure(platform, "NETWORK", "Network request was interrupted. Please check your connection.")
+            } else {
+                parseFailure(platform, "NETWORK", "网络请求失败：${error.javaClass.simpleName}")
+            }
         } catch (error: Exception) {
             parseFailure(platform, "PARSE_FAILED", error.message ?: error.javaClass.simpleName)
         }
     }
+
+    private fun rednoteLoginRequired() = PlatformParseException(
+        "REDNOTE_LOGIN_REQUIRED", "RedNote requires you to sign in. Sign in to the official website, then try this post again.",
+    )
 
     private fun requestPage(
         url: String,
         cookieHeader: String,
         referer: String? = null,
         timeoutSeconds: Long = 25,
+        rednoteCookies: RednoteCookies = RednoteCookies(),
     ): ParserHttpResponse {
         var currentUrl = securePageUrl(url)
         val redirects = mutableListOf<String>()
         repeat(MAX_PAGE_REDIRECTS + 1) { hop ->
-            // Cookie 原本取自國內版 WebView，唔可以傳去國際版或短網址域名。
+            if (isRednoteLoginUrl(currentUrl)) throw rednoteLoginRequired()
+            // 每次跳轉重新按主機分配憑證，唔會傳畀短網址、CDN 或另一地區嘅網站。
             val requestHost = URI(currentUrl).host.orEmpty().lowercase()
-            val scopedCookie = cookieHeader.takeIf { isMainlandXiaohongshuHost(requestHost) }.orEmpty()
+            val scopedCookie = if (isMainlandXiaohongshuHost(requestHost)) cookieHeader
+                else rednoteCookies.forHost(requestHost)
             val pageHome = XiaohongshuMediaParser.homeUrlFor(currentUrl)
             val response = httpClient.getWithoutRedirects(
                 currentUrl,
@@ -175,6 +210,13 @@ internal class XiaohongshuPlatformParser @Inject constructor(
                 timeoutSeconds = timeoutSeconds,
             )
             if (response.statusCode !in REDIRECT_STATUS_CODES) {
+                if (isRednoteHost(requestHost)) {
+                    if (response.statusCode == 401) throw rednoteLoginRequired()
+                    if (response.statusCode in setOf(403, 429)) throw PlatformParseException(
+                        "REDNOTE_ACCESS_DENIED", "RedNote denied this request. Please try again later or use the official app.",
+                        response.statusCode,
+                    )
+                }
                 if (response.statusCode !in 200..299) throw ParserHttpStatusException(response.statusCode)
                 return response.copy(finalUrl = currentUrl, redirectUrls = redirects.toList())
             }
@@ -201,7 +243,8 @@ internal class XiaohongshuPlatformParser @Inject constructor(
             throw PlatformParseException("URL_RESOLVE_FAILED", "小红书返回了无效跳转地址")
         }
         val host = uri.host.orEmpty().lowercase()
-        if (uri.userInfo != null || !SourcePlatform.XIAOHONGSHU.matchesHost(host)) {
+        if (uri.userInfo != null || uri.port !in setOf(-1, 80, 443) ||
+            (uri.scheme.equals("https", true) && uri.port == 80) || !SourcePlatform.XIAOHONGSHU.matchesHost(host)) {
             throw PlatformParseException("UNSAFE_REDIRECT", "小红书页面跳转到了非受信任域名")
         }
         return when (uri.scheme.orEmpty().lowercase()) {
@@ -222,13 +265,14 @@ internal class XiaohongshuPlatformParser @Inject constructor(
         note: JSONObject,
         canonicalUrl: String,
         cookieHeader: String,
+        rednoteCookies: RednoteCookies,
     ): String {
         val profileUrl = XiaohongshuMediaParser.authorProfileUrl(note, canonicalUrl)
         if (profileUrl.isBlank()) return ""
-        if ("xsec_token=" !in profileUrl && cookieHeader.isBlank()) return ""
+        if ("xsec_token=" !in profileUrl && cookieHeader.isBlank() && !rednoteCookies.hasAny) return ""
         return runCatching {
             // 作者頁面同樣逐次驗證跳轉，唔會自動將 Cookie 傳去其他域名。
-            val response = requestPage(profileUrl, cookieHeader, canonicalUrl, timeoutSeconds = 8)
+            val response = requestPage(profileUrl, cookieHeader, canonicalUrl, timeoutSeconds = 8, rednoteCookies = rednoteCookies)
             if (response.statusCode !in 200..299) return@runCatching ""
             XiaohongshuMediaParser.profilePublicAccountId(response.body)
         }.getOrDefault("")

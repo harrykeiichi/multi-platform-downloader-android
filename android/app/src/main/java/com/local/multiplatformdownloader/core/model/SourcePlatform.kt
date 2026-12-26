@@ -5,6 +5,37 @@ import java.net.URI
 // 國際版只允許已知正式域名，唔接受相似或任意子域名。
 internal fun isRednoteHost(host: String): Boolean = host == "rednote.com" || host == "www.rednote.com"
 
+internal const val REDNOTE_HOME_URL = "https://www.rednote.com/"
+internal const val REDNOTE_LOGIN_URL = "https://www.rednote.com/login"
+
+// 登入憑證只保留喺記憶體，按實際目的地主機取用；唔會同中國版或短網址共用。
+// 唔用 data class，避免自動產生 toString() 將憑證內容寫入日誌。
+class RednoteCookies(
+    private val www: String = "",
+    private val apex: String = "",
+) {
+    internal val hasAny: Boolean get() = www.isNotBlank() || apex.isNotBlank()
+    internal fun forHost(host: String): String = when (host.lowercase()) {
+        "www.rednote.com" -> www
+        "rednote.com" -> apex
+        else -> ""
+    }
+}
+
+// 只允許正式 HTTPS 登入網站，拒絕其他主機、非標準埠及嵌入帳戶資料嘅 URL。
+internal fun isTrustedRednoteWebUrl(url: String): Boolean {
+    val uri = runCatching { URI(url) }.getOrNull() ?: return false
+    return uri.scheme.equals("https", true) && uri.userInfo == null &&
+        uri.port in setOf(-1, 443) && isRednoteHost(uri.host.orEmpty().lowercase())
+}
+
+internal fun isRednoteLoginUrl(url: String): Boolean {
+    if (!isTrustedRednoteWebUrl(url)) return false
+    val path = URI(url).path.orEmpty().trimEnd('/').lowercase()
+    return path == "/login" || path.startsWith("/login/") ||
+        path == "/accounts/login" || path.startsWith("/accounts/login/")
+}
+
 internal fun isMainlandXiaohongshuHost(host: String): Boolean =
     host == "xiaohongshu.com" || host.endsWith(".xiaohongshu.com")
 

@@ -114,6 +114,8 @@ internal fun DownloaderApp(
     var readerOutputUri by remember { mutableStateOf<String?>(null) }
     var questionArchiveTaskId by rememberSaveable { mutableStateOf<String?>(null) }
     var loginPlatform by rememberSaveable { mutableStateOf<SourcePlatform?>(null) }
+    var rednoteLogin by rememberSaveable { mutableStateOf(false) }
+    var resumeRednoteParse by rememberSaveable { mutableStateOf(false) }
     var taskSelectionMode by remember { mutableStateOf(false) }
     var authorSelectionMode by remember { mutableStateOf(false) }
     var selectedCreatorKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -291,8 +293,15 @@ internal fun DownloaderApp(
     }
 
     val openLoginEnvironment: (SourcePlatform) -> Unit = { platform ->
+        rednoteLogin = false
+        resumeRednoteParse = false
         viewModel.onLoginEnvironmentOpened(platform)
         loginPlatform = platform
+    }
+    val openRednoteLogin: (Boolean) -> Unit = { resume ->
+        rednoteLogin = true
+        resumeRednoteParse = resume
+        loginPlatform = SourcePlatform.XIAOHONGSHU
     }
     val activeLoginPlatform = loginPlatform
     if (activeLoginPlatform != null) {
@@ -302,19 +311,31 @@ internal fun DownloaderApp(
                 ?: PlatformCredentialState.NOT_DETECTED,
             snackbarHostState = snackbar,
             onDismiss = {
-                viewModel.onLoginEnvironmentClosed(activeLoginPlatform)
+                if (rednoteLogin) android.webkit.CookieManager.getInstance().flush()
+                else viewModel.onLoginEnvironmentClosed(activeLoginPlatform)
+                rednoteLogin = false
+                resumeRednoteParse = false
                 loginPlatform = null
             },
             onPageFinished = { url ->
-                viewModel.onLoginPageFinished(activeLoginPlatform, url)
+                if (!rednoteLogin) viewModel.onLoginPageFinished(activeLoginPlatform, url)
             },
             onLoginAssistResult = { url, result ->
-                viewModel.onLoginAssistResult(activeLoginPlatform, url, result)
+                if (!rednoteLogin) viewModel.onLoginAssistResult(activeLoginPlatform, url, result)
             },
             onPageError = { url, code, description ->
-                viewModel.onLoginPageError(activeLoginPlatform, url, code, description)
+                if (!rednoteLogin) viewModel.onLoginPageError(activeLoginPlatform, url, code, description)
             },
             onExternalNavigationFailed = viewModel::showMessage,
+            rednoteLogin = rednoteLogin,
+            onRednoteComplete = {
+                android.webkit.CookieManager.getInstance().flush()
+                val resume = resumeRednoteParse
+                loginPlatform = null
+                rednoteLogin = false
+                resumeRednoteParse = false
+                if (resume) viewModel.retryRednoteAfterLogin()
+            },
         )
         return
     }
@@ -536,6 +557,7 @@ internal fun DownloaderApp(
                         destination = 2
                     },
                     onOpenLoginEnvironment = openLoginEnvironment,
+                    onOpenRednoteLogin = openRednoteLogin,
                 )
                 1 -> TaskQueueScreen(
                     uiState = uiState,

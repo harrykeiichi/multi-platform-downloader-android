@@ -11,6 +11,20 @@ import org.junit.Test
 
 class ParseSessionControllerTest {
     @Test
+    fun `rednote session retry is tracked separately and reset on new share`() {
+        val controller = ParseSessionController()
+        controller.begin("first", SourcePlatform.XIAOHONGSHU, "https://xhslink.com/example", true, "")
+        assertEquals(ParserCredentialMode.ANONYMOUS, controller.tryStartParsing(""))
+        assertFalse(controller.rednoteRetryAttempted)
+        controller.markRednoteRetryAttempted()
+        assertTrue(controller.rednoteRetryAttempted)
+        assertEquals(ParserCredentialMode.STORED_COOKIE, controller.tryStartParsing("", hasRednoteCookies = true))
+        controller.begin("second", SourcePlatform.XIAOHONGSHU, "https://xhslink.com/other", true, "")
+        assertFalse(controller.rednoteRetryAttempted)
+        assertFalse(controller.parsingStarted)
+    }
+
+    @Test
     fun `begin replaces prior session state`() {
         val controller = ParseSessionController()
 

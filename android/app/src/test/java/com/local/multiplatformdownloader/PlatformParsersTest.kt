@@ -1,6 +1,9 @@
 package com.local.multiplatformdownloader
 
 import com.local.multiplatformdownloader.core.model.MediaKind
+import com.local.multiplatformdownloader.core.model.RednoteCookies
+import java.io.IOException
+import java.io.InterruptedIOException
 import com.local.multiplatformdownloader.core.model.WebPageSnapshot
 import com.local.multiplatformdownloader.core.network.ParserHttpClient
 import com.local.multiplatformdownloader.core.network.ParserHttpResponse
@@ -140,6 +143,101 @@ class PlatformParsersTest {
         assertEquals("https://www.rednote.com/", result.referer)
         assertEquals(listOf("", ""), http.requests.map { it.cookie })
         assertEquals(targetUrl, http.requests.last().url)
+    }
+
+    // 國際版要求登入時，唔會將 /login 當成作品頁，亦唔會反覆請求登入頁。
+    @Test
+    fun `rednote login redirect is recognized before note ID parsing`() {
+        val http = FakeParserHttpClient(ArrayDeque(listOf(
+            response(statusCode = 302, headers = mapOf("Location" to "https://www.rednote.com/login")),
+        )))
+        val result = XiaohongshuPlatformParser(http).parse("https://xhslink.com/example", "")
+        assertEquals("REDNOTE_LOGIN_REQUIRED", result.errorCode)
+        assertEquals(1, http.requests.size)
+        assertEquals("", http.requests.single().cookie)
+    }
+
+    @Test
+    fun `rednote login snapshot stops before making any HTTP request`() {
+        val http = FakeParserHttpClient(ArrayDeque())
+        val result = XiaohongshuPlatformParser(http).parse(
+            "https://xhslink.com/example", "", WebPageSnapshot("https://www.rednote.com/login"),
+        )
+        assertEquals("REDNOTE_LOGIN_REQUIRED", result.errorCode)
+        assertTrue(http.requests.isEmpty())
+    }
+
+    // 模擬合法跳轉，確認每個地區同兩個國際版主機只收到自己嘅憑證。
+    @Test
+    fun `rednote credentials are isolated by exact host on every hop`() {
+        val http = FakeParserHttpClient(ArrayDeque(listOf(
+            response(statusCode = 302, headers = mapOf("Location" to "https://www.rednote.com/explore/abc")),
+            response(statusCode = 302, headers = mapOf("Location" to "https://rednote.com/explore/abc")),
+            response(statusCode = 302, headers = mapOf("Location" to "https://www.xiaohongshu.com/explore/abc")),
+            response(statusCode = 403),
+        )))
+        val result = XiaohongshuPlatformParser(http).parseWithRednoteCookies(
+            "https://xhslink.com/example", "web_session=mainland", null,
+            RednoteCookies(www = "web_session=www", apex = "web_session=apex"),
+        )
+        assertFalse(result.ok)
+        assertEquals(listOf("", "web_session=www", "web_session=apex", "web_session=mainland"),
+            http.requests.map { it.cookie })
+    }
+
+    @Test
+    fun `rednote session can parse a permitted work without mainland credentials`() {
+        val noteId = "64abc123"
+        val page = """
+            <script>window.__INITIAL_STATE__={"note":{"noteDetailMap":{"$noteId":{"note":{
+              "noteId":"$noteId","type":"video","title":"RedNote",
+              "video":{"media":{"stream":{"h264":[{"masterUrl":"https://sns-video-bd.xhscdn.com/video.mp4","width":1080,"height":1920}]}}}
+            }}}}};</script>
+        """.trimIndent()
+        val http = FakeParserHttpClient(ArrayDeque(listOf(response(body = page))))
+        val result = XiaohongshuPlatformParser(http).parseWithRednoteCookies(
+            "https://www.rednote.com/explore/$noteId", "", null,
+            RednoteCookies(www = "web_session=www"),
+        )
+        assertTrue(result.ok)
+        assertEquals(noteId, result.contentId)
+        assertEquals("web_session=www", http.requests.single().cookie)
+    }
+
+    // 401 可以提示登入；403/429 唔應該被當成登入要求或者無限重試。
+    @Test
+    fun `rednote denied access is not retried by parser`() {
+        for ((status, code) in listOf(401 to "REDNOTE_LOGIN_REQUIRED",
+            403 to "REDNOTE_ACCESS_DENIED", 429 to "REDNOTE_ACCESS_DENIED")) {
+            val http = FakeParserHttpClient(ArrayDeque(listOf(response(statusCode = status))))
+            val result = XiaohongshuPlatformParser(http).parseWithRednoteCookies(
+                "https://www.rednote.com/explore/abc", "", null, RednoteCookies(www = "session=example"),
+            )
+            assertEquals(code, result.errorCode)
+            assertEquals(1, http.requests.size)
+        }
+    }
+
+    @Test
+    fun `rednote cookie is not sent to a lookalike domain`() {
+        val http = FakeParserHttpClient(ArrayDeque(listOf(
+            response(statusCode = 302, headers = mapOf("Location" to "https://www.rednote.com.evil.example/explore/abc")),
+        )))
+        val result = XiaohongshuPlatformParser(http).parseWithRednoteCookies(
+            "https://xhslink.com/example", "", null, RednoteCookies(www = "web_session=example"),
+        )
+        assertEquals("UNSAFE_REDIRECT", result.errorCode)
+        assertEquals(listOf(""), http.requests.map { it.cookie })
+    }
+
+    @Test
+    fun `xiaohongshu network timeout is distinguished from interrupted request`() {
+        val timeout = XiaohongshuPlatformParser(FakeParserHttpClient(ArrayDeque(), failure = InterruptedIOException("timeout")))
+            .parse("https://xhslink.com/example", "")
+        val interrupted = XiaohongshuPlatformParser(FakeParserHttpClient(ArrayDeque(), failure = InterruptedIOException("cancelled")))
+            .parse("https://xhslink.com/example", "")
+        assertEquals("NETWORK_TIMEOUT", timeout.errorCode)
+        assertEquals("NETWORK", interrupted.errorCode)
     }
 
     @Test
@@ -380,6 +478,7 @@ class PlatformParsersTest {
     private class FakeParserHttpClient(
         private val responses: ArrayDeque<ParserHttpResponse>,
         private val probeSizes: Map<String, Long> = emptyMap(),
+        private val failure: IOException? = null,
     ) : ParserHttpClient {
         val requests = mutableListOf<CapturedRequest>()
 
@@ -390,6 +489,7 @@ class PlatformParsersTest {
             timeoutSeconds: Long,
         ): ParserHttpResponse {
             requests += CapturedRequest(url, cookieHeader)
+            failure?.let { throw it }
             return responses.removeFirst()
         }
 

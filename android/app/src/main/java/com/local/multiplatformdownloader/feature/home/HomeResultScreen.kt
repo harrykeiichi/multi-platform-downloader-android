@@ -400,7 +400,9 @@ internal fun ResultScreen(
 }
 
 @Composable
-internal fun ErrorScreen(state: ParseUiState.Error, retry: () -> Unit, back: () -> Unit) {
+internal fun ErrorScreen(state: ParseUiState.Error, retry: () -> Unit, back: () -> Unit,
+    onRednoteLogin: (() -> Unit)? = null,
+) {
     val noMedia = state.code == "MEDIA_EMPTY"
     Column(
         Modifier
@@ -409,8 +411,9 @@ internal fun ErrorScreen(state: ParseUiState.Error, retry: () -> Unit, back: () 
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val rednoteLoginRequired = state.code == "REDNOTE_LOGIN_REQUIRED"
         Text(
-            if (noMedia) "没有可下载媒体" else "解析失败",
+            if (rednoteLoginRequired) "RedNote sign-in required" else if (noMedia) "没有可下载媒体" else "解析失败",
             style = MaterialTheme.typography.headlineSmall,
             color = if (noMedia) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
         )
@@ -419,7 +422,9 @@ internal fun ErrorScreen(state: ParseUiState.Error, retry: () -> Unit, back: () 
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = back) { Text("返回") }
-            if (!noMedia) {
+            if (rednoteLoginRequired && onRednoteLogin != null) {
+                Button(onClick = onRednoteLogin) { Text("Sign in to RedNote") }
+            } else if (!noMedia) {
                 Button(onClick = retry) { Icon(Icons.Default.Refresh, null); Text("重试") }
             }
         }
