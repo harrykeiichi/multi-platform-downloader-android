@@ -1,14 +1,15 @@
 # Android 多平台下载器
 
-## Custom v1.0 test build
+## Custom v1.0.1
 
-此分支係獨立測試版，唔會取代原作者正式版。APK 由 GitHub Actions 編譯，使用 Debug 簽名，未經 Pixel 實機驗證。測試版嘅登入狀態、任務同下載目錄與正式版分開；請只測試有權下載嘅公開內容。
+此分支係獨立自訂版，保留原版 App。V1.0.1 已實機確認 RedNote 圖片同行影片可下載，並修正國際版 CDN 嘅 HTTPS 兼容及分享重複畫面問題。
 
-- 支援 RedNote 正式域名嘅分享及安全跳轉；唔會將國內版 Cookie 傳去其他域名。
-- 分享新連結會重用同一主畫面。
-- 測試版預設目錄：`Download/MultiPlatformDownloaderTest/`。
-- 安裝包識別碼：`com.harrykeiichi.multiplatformdownloader.test`。
-- [GitHub Actions 測試編譯](https://github.com/harrykeiichi/multi-platform-downloader-android/actions)。
+- 預設下載目錄：`Download/MultiPlatformDownloaderTest/`（沿用原測試版，避免搬動現有媒體）。
+- 安裝包識別碼：`com.harrykeiichi.multiplatformdownloader.test`（沿用，後續以固定正式簽名更新）。
+- 正式版只從[自家 GitHub Releases](https://github.com/harrykeiichi/multi-platform-downloader-android/releases/latest)檢查及下載更新，驗證 APK 簽名、版本同檔案完整性。
+- 初次由 Debug 測試版轉到正式簽名時，Android 可能需要先移除測試版；已存公開下載目錄嘅媒體不應因版本更改而搬動，但 App 私有設定與任務會重置。
+- 正式發布由 GitHub Actions 執行，必須配置 `ANDROID_KEYSTORE_BASE64` 同 `ANDROID_KEYSTORE_PASSWORD`。私鑰唔可以提交到 GitHub 程式碼；請安全備份。
+- 未配置金鑰時，工作流程只會編譯同測試，唔會建立正式 Release。
 
 以下係原作者正式版說明。
 

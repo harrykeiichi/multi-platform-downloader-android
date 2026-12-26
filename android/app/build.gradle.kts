@@ -16,12 +16,12 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        // 測試版獨立安裝，唔會覆蓋原版資料、設定同登入狀態。
+        // 保留自訂版識別碼，後續正式版用固定簽名覆蓋更新。
         applicationId = "com.harrykeiichi.multiplatformdownloader.test"
         minSdk = 29
         targetSdk = 34
-        versionCode = 48
-        versionName = "1.8.2-test.2"
+        versionCode = 49
+        versionName = "1.0.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

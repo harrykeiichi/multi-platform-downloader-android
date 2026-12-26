@@ -1,6 +1,7 @@
 package com.local.multiplatformdownloader.feature.settings
 
 import com.local.multiplatformdownloader.core.download.formatByteSize
+import com.local.multiplatformdownloader.core.compat.ProductIdentity
 import com.local.multiplatformdownloader.core.model.UpdateSource
 import com.local.multiplatformdownloader.core.model.SourcePlatform
 import com.local.multiplatformdownloader.core.settings.MAX_PLATFORM_RISK_COOLDOWN_MINUTES
@@ -114,8 +115,6 @@ internal fun SettingsScreen(
     chooseFolder: () -> Unit,
     requestAllFilesAccess: () -> Unit,
 ) {
-    var showSourceDialog by rememberSaveable { mutableStateOf(false) }
-    var showGithubWarning by rememberSaveable { mutableStateOf(false) }
     var showRiskCooldownDialog by rememberSaveable { mutableStateOf(false) }
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -159,7 +158,7 @@ internal fun SettingsScreen(
         item { Text("保存位置", style = MaterialTheme.typography.titleMedium) }
         item {
             Text(
-                uiState.customTreeUri ?: "内部存储/Download/MultiPlatformDownloader/",
+                uiState.customTreeUri ?: "Internal storage/Download/${ProductIdentity.DEFAULT_DOWNLOAD_DIRECTORY}/",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -193,67 +192,17 @@ internal fun SettingsScreen(
             )
         }
         item { HorizontalDivider() }
-        item { Text("更新", style = MaterialTheme.typography.titleMedium) }
+        item { Text("Updates", style = MaterialTheme.typography.titleMedium) }
         item {
             UpdateSettingsCard(
                 state = uiState.updateState,
                 check = viewModel::checkForUpdates,
-                chooseSource = { showSourceDialog = true },
+                chooseSource = { viewModel.downloadUpdate(UpdateSource.GITHUB) },
                 install = viewModel::requestUpdateInstall,
                 cancel = viewModel::cancelUpdateDownload,
                 openRelease = viewModel::openUpdateReleasePage,
-                useGithub = { showGithubWarning = true },
             )
         }
-    }
-    if (showSourceDialog) {
-        val release = uiState.updateState.release
-        AlertDialog(
-            onDismissRequest = { showSourceDialog = false },
-            title = { Text("更新到 ${release?.versionName.orEmpty()}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(release?.changelog.orEmpty().ifBlank { "暂无更新说明" })
-                    release?.asset?.let { asset ->
-                        Text(
-                            "安装包 ${formatByteSize(asset.sizeBytes)}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    showSourceDialog = false
-                    viewModel.downloadUpdate(UpdateSource.MIRROR)
-                }) { Text("镜像加速（推荐）") }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { showSourceDialog = false }) { Text("取消") }
-                    TextButton(onClick = {
-                        showSourceDialog = false
-                        showGithubWarning = true
-                    }) { Text("GitHub 原始源") }
-                }
-            },
-        )
-    }
-    if (showGithubWarning) {
-        AlertDialog(
-            onDismissRequest = { showGithubWarning = false },
-            title = { Text("使用 GitHub 原始源") },
-            text = { Text("部分网络环境未开启代理时，GitHub 下载可能很慢或失败。确定继续吗？") },
-            confirmButton = {
-                Button(onClick = {
-                    showGithubWarning = false
-                    viewModel.downloadUpdate(UpdateSource.GITHUB)
-                }) { Text("继续下载") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showGithubWarning = false }) { Text("取消") }
-            },
-        )
     }
     if (showRiskCooldownDialog) {
         AlertDialog(
@@ -309,7 +258,6 @@ private fun UpdateSettingsCard(
     install: () -> Unit,
     cancel: () -> Unit,
     openRelease: () -> Unit,
-    useGithub: () -> Unit,
 ) {
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(
@@ -323,7 +271,7 @@ private fun UpdateSettingsCard(
             ) {
                 Icon(Icons.Default.SystemUpdate, contentDescription = null)
                 Column(Modifier.weight(1f)) {
-                    Text("应用 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall)
+                    Text("App ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall)
                     Text(state.message, style = MaterialTheme.typography.bodySmall)
                 }
                 if (state.status == UpdateStatus.CHECKING || state.status == UpdateStatus.VALIDATING) {
@@ -349,23 +297,20 @@ private fun UpdateSettingsCard(
                 when (state.status) {
                     UpdateStatus.AVAILABLE -> {
                         if (state.release?.asset != null) {
-                            Button(onClick = chooseSource) { Text("立即更新") }
+                            Button(onClick = chooseSource) { Text("Update now") }
                         } else {
-                            Button(onClick = openRelease) { Text("打开 Release") }
+                            Button(onClick = openRelease) { Text("Open release") }
                         }
-                        OutlinedButton(onClick = check) { Text("重新检查") }
+                        OutlinedButton(onClick = check) { Text("Check again") }
                     }
-                    UpdateStatus.DOWNLOADING -> OutlinedButton(onClick = cancel) { Text("取消下载") }
-                    UpdateStatus.READY_TO_INSTALL -> Button(onClick = install) { Text("安装更新") }
+                    UpdateStatus.DOWNLOADING -> OutlinedButton(onClick = cancel) { Text("Cancel download") }
+                    UpdateStatus.READY_TO_INSTALL -> Button(onClick = install) { Text("Install update") }
                     UpdateStatus.FAILED -> {
-                        OutlinedButton(onClick = check) { Text("重新检查") }
-                        if (state.source == UpdateSource.MIRROR && state.release?.asset != null) {
-                            Button(onClick = useGithub) { Text("改用 GitHub") }
-                        }
+                        OutlinedButton(onClick = check) { Text("Check again") }
                     }
                     UpdateStatus.CHECKING, UpdateStatus.VALIDATING -> Unit
                     UpdateStatus.IDLE, UpdateStatus.UP_TO_DATE ->
-                        OutlinedButton(onClick = check) { Text("检查更新") }
+                        OutlinedButton(onClick = check) { Text("Check for updates") }
                 }
             }
         }

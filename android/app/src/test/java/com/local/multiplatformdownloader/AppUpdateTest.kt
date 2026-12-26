@@ -4,6 +4,7 @@ import com.local.multiplatformdownloader.core.model.UpdateReleaseParser
 import com.local.multiplatformdownloader.core.model.UpdateSource
 import com.local.multiplatformdownloader.core.model.compareReleaseVersions
 import com.local.multiplatformdownloader.core.model.isOfficialUpdateAsset
+import com.local.multiplatformdownloader.core.model.isTrustedUpdateDownloadTarget
 import com.local.multiplatformdownloader.core.model.shouldCheckForUpdate
 import com.local.multiplatformdownloader.core.model.updateDownloadUrl
 import com.local.multiplatformdownloader.core.model.validateUpdateIdentity
@@ -29,10 +30,10 @@ class AppUpdateTest {
         val release = UpdateReleaseParser.parse(
             JSONObject(
                 """
-                {"tag_name":"v1.8.0","name":"多平台下载器 1.8.0","body":"更新说明","html_url":"https://github.com/Lyx10000/multi-platform-downloader-android/releases/tag/v1.8.0","draft":false,"prerelease":false,
+                {"tag_name":"v1.8.0","name":"多平台下载器 1.8.0","body":"更新说明","html_url":"https://github.com/harrykeiichi/multi-platform-downloader-android/releases/tag/v1.8.0","draft":false,"prerelease":false,
                  "assets":[
-                   {"name":"universal.apk","browser_download_url":"https://github.com/Lyx10000/multi-platform-downloader-android/releases/download/v1.8.0/universal.apk","size":9000000},
-                   {"name":"MultiPlatformDownloader-1.8.0-arm64.apk","browser_download_url":"https://github.com/Lyx10000/multi-platform-downloader-android/releases/download/v1.8.0/MultiPlatformDownloader-1.8.0-arm64.apk","size":6000000,"digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+                   {"name":"universal.apk","browser_download_url":"https://github.com/harrykeiichi/multi-platform-downloader-android/releases/download/v1.8.0/universal.apk","size":9000000},
+                   {"name":"MultiPlatformDownloader-1.8.0-arm64.apk","browser_download_url":"https://github.com/harrykeiichi/multi-platform-downloader-android/releases/download/v1.8.0/MultiPlatformDownloader-1.8.0-arm64.apk","size":6000000,"digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
                  ]}
                 """.trimIndent(),
             ),
@@ -51,14 +52,17 @@ class AppUpdateTest {
     }
 
     @Test
-    fun `mirror URL only accepts official release assets`() {
-        val official = "https://github.com/Lyx10000/multi-platform-downloader-android/releases/download/v1.8.0/app.apk"
-        val legacy = "https://github.com/Lyx10000/media-downloader-android/releases/download/v1.7.1/app.apk"
-
-        assertEquals("https://gh-proxy.org/$official", updateDownloadUrl(official, UpdateSource.MIRROR))
+    fun `updates allow only custom releases and GitHub asset redirects`() {
+        val official = "https://github.com/harrykeiichi/multi-platform-downloader-android/releases/download/v1.0.1/app.apk"
+        val upstream = "https://github.com/Lyx10000/multi-platform-downloader-android/releases/download/v1.8.0/app.apk"
         assertEquals(official, updateDownloadUrl(official, UpdateSource.GITHUB))
-        assertTrue(isOfficialUpdateAsset(legacy))
+        assertFails { updateDownloadUrl(official, UpdateSource.MIRROR) }
+        assertFalse(isOfficialUpdateAsset(upstream))
         assertFalse(isOfficialUpdateAsset("https://evil.example/app.apk"))
+        assertFalse(isOfficialUpdateAsset("https://user@github.com/harrykeiichi/multi-platform-downloader-android/releases/download/v1.0.1/app.apk"))
+        assertTrue(isTrustedUpdateDownloadTarget("https://release-assets.githubusercontent.com/path?token=example"))
+        assertFalse(isTrustedUpdateDownloadTarget("http://release-assets.githubusercontent.com/path"))
+        assertFalse(isTrustedUpdateDownloadTarget("https://release-assets.githubusercontent.com.evil.example/path"))
     }
 
     @Test

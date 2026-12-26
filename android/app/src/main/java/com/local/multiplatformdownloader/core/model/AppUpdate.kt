@@ -38,7 +38,7 @@ data class UpdateUiState(
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = 0L,
     val bytesPerSecond: Long = 0L,
-    val message: String = "尚未检查更新",
+    val message: String = "Not checked yet",
 ) {
     val progress: Float?
         get() = totalBytes.takeIf { it > 0L }?.let {
@@ -56,7 +56,8 @@ internal object UpdateReleaseParser {
             val asset = assets.optJSONObject(index) ?: return@mapNotNull null
             val name = asset.optString("name")
             val url = asset.optString("browser_download_url")
-            if (!name.endsWith(".apk", ignoreCase = true) || !isOfficialUpdateAsset(url)) return@mapNotNull null
+            // 只接受自家 Release 嘅 APK 檔名同網址，避免未知來源或不安全檔名。
+            if (!APK_FILENAME.matches(name) || !isOfficialUpdateAsset(url)) return@mapNotNull null
             UpdateAsset(
                 name = name,
                 url = url,
@@ -76,15 +77,16 @@ internal object UpdateReleaseParser {
         }
         return UpdateRelease(
             versionName = version,
-            title = root.optString("name").ifBlank { "版本 $version" },
-            changelog = root.optString("body").ifBlank { "暂无更新说明" },
-            pageUrl = root.optString("html_url").ifBlank { RELEASES_PAGE },
+            title = root.optString("name").ifBlank { "Version $version" },
+            changelog = root.optString("body").ifBlank { "No release notes." },
+            pageUrl = RELEASES_PAGE,
             asset = selected,
         )
     }
 
+    private val APK_FILENAME = Regex("[A-Za-z0-9._-]+\\.apk", RegexOption.IGNORE_CASE)
     private const val RELEASES_PAGE =
-        "https://github.com/Lyx10000/multi-platform-downloader-android/releases"
+        "https://github.com/harrykeiichi/multi-platform-downloader-android/releases/latest"
 }
 
 internal fun compareReleaseVersions(first: String, second: String): Int {
@@ -112,23 +114,32 @@ internal fun shouldCheckForUpdate(
 
 internal fun isOfficialUpdateAsset(url: String): Boolean {
     val uri = runCatching { URI(url) }.getOrNull() ?: return false
-    val officialReleasePrefixes = listOf(
-        "/Lyx10000/multi-platform-downloader-android/releases/download/",
-        // Keep accepting assets created before the repository rename. This is a
-        // compatibility identity, like the published Android application ID.
-        "/Lyx10000/media-downloader-android/releases/download/",
-    )
-    return uri.scheme.equals("https", ignoreCase = true) &&
+    return isSecureHttps(uri) &&
         uri.host.equals("github.com", ignoreCase = true) &&
-        officialReleasePrefixes.any(uri.path::startsWith)
+        uri.path.orEmpty().startsWith("/harrykeiichi/multi-platform-downloader-android/releases/download/") &&
+        uri.normalize().path == uri.path &&
+        uri.path.orEmpty().split('/').none { it == "." || it == ".." }
 }
 
+// 所有更新跳轉只允許 GitHub 正式 Release 同 GitHub 資產伺服器。
+internal fun isTrustedUpdateDownloadTarget(url: String): Boolean {
+    val uri = runCatching { URI(url) }.getOrNull() ?: return false
+    return isOfficialUpdateAsset(url) || (isSecureHttps(uri) &&
+        uri.host.orEmpty().lowercase() in setOf(
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com",
+            "github-releases.githubusercontent.com",
+        ))
+}
+
+private fun isSecureHttps(uri: URI): Boolean =
+    uri.scheme.equals("https", ignoreCase = true) && uri.userInfo == null &&
+        uri.port in setOf(-1, 443)
+
 internal fun updateDownloadUrl(originalUrl: String, source: UpdateSource): String {
-    require(isOfficialUpdateAsset(originalUrl)) { "更新地址不是官方 Release 资产" }
-    return when (source) {
-        UpdateSource.MIRROR -> "https://gh-proxy.org/$originalUrl"
-        UpdateSource.GITHUB -> originalUrl
-    }
+    require(isOfficialUpdateAsset(originalUrl)) { "Update is not from the official custom release." }
+    require(source == UpdateSource.GITHUB) { "Only direct GitHub downloads are supported." }
+    return originalUrl
 }
 
 internal fun validateUpdateIdentity(
@@ -139,10 +150,10 @@ internal fun validateUpdateIdentity(
     archiveVersionCode: Long,
     archiveSigners: Set<String>,
 ) {
-    require(archivePackage == expectedPackage) { "安装包包名不匹配" }
-    require(archiveVersionCode > currentVersionCode) { "安装包版本不高于当前版本" }
+    require(archivePackage == expectedPackage) { "APK package does not match." }
+    require(archiveVersionCode > currentVersionCode) { "APK version is not newer." }
     require(archiveSigners.isNotEmpty() && archiveSigners == currentSigners) {
-        "安装包签名与当前应用不一致"
+        "APK signing certificate does not match."
     }
 }
 

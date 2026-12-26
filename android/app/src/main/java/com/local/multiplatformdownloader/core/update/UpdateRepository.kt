@@ -10,6 +10,7 @@ import com.local.multiplatformdownloader.core.model.UpdateUiState
 import com.local.multiplatformdownloader.core.model.compareReleaseVersions
 import com.local.multiplatformdownloader.core.model.shouldCheckForUpdate
 import com.local.multiplatformdownloader.core.model.updateDownloadUrl
+import com.local.multiplatformdownloader.core.model.isTrustedUpdateDownloadTarget
 import com.local.multiplatformdownloader.core.model.validateUpdateIdentity
 import com.local.multiplatformdownloader.core.network.ParserHttpClient
 import com.local.multiplatformdownloader.core.settings.SettingsRepository
@@ -84,8 +85,8 @@ internal class UpdateRepository @Inject constructor(
     }
 
     suspend fun check(manual: Boolean) = checkMutex.withLock {
-        // 測試版唔應該下載原作者嘅正式版 APK，兩者係獨立應用。
-        if (BuildConfig.APPLICATION_ID == "com.harrykeiichi.multiplatformdownloader.test") {
+        // Debug 版本未使用正式簽名，唔應下載正式版更新。
+        if (BuildConfig.DEBUG) {
             if (manual) _state.value = UpdateUiState(
                 status = UpdateStatus.UP_TO_DATE,
                 message = "Test build: updates via GitHub Actions.",
@@ -98,7 +99,7 @@ internal class UpdateRepository @Inject constructor(
             .getOrDefault(Long.MIN_VALUE)
         if (!shouldCheckForUpdate(manual, today, lastCheck)) return
         runCatching { settingsRepository.setLastUpdateCheckEpochDay(today) }
-        _state.value = _state.value.copy(status = UpdateStatus.CHECKING, message = "正在检查更新")
+        _state.value = _state.value.copy(status = UpdateStatus.CHECKING, message = "Checking for updates…")
         logger.event(UPDATE_LOG_ID, "UPDATE", "UPDATE_CHECK_STARTED", JSONObject().put("manual", manual))
         try {
             val response = withContext(Dispatchers.IO) {
@@ -114,12 +115,12 @@ internal class UpdateRepository @Inject constructor(
             }
             if (response.statusCode !in 200..299) throw IOException("GitHub HTTP ${response.statusCode}")
             val release = UpdateReleaseParser.parse(JSONObject(response.body))
-                ?: throw IOException("Release 没有可识别的稳定版本")
+                ?: throw IOException("No stable release found.")
             if (compareReleaseVersions(release.versionName, BuildConfig.VERSION_NAME) > 0) {
                 _state.value = UpdateUiState(
                     status = UpdateStatus.AVAILABLE,
                     release = release,
-                    message = "发现新版本 ${release.versionName}",
+                    message = "New version: ${release.versionName}",
                 )
                 logger.event(UPDATE_LOG_ID, "UPDATE", "UPDATE_AVAILABLE", JSONObject().apply {
                     put("current_version", BuildConfig.VERSION_NAME)
@@ -130,14 +131,14 @@ internal class UpdateRepository @Inject constructor(
                 _state.value = UpdateUiState(
                     status = UpdateStatus.UP_TO_DATE,
                     release = release,
-                    message = "当前已是最新版",
+                    message = "You are up to date.",
                 )
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
             val message = Redactor.sanitize(error.message ?: error.javaClass.simpleName)
-            _state.value = _state.value.copy(status = UpdateStatus.FAILED, message = "检查更新失败：$message")
+            _state.value = _state.value.copy(status = UpdateStatus.FAILED, message = "Update check failed: $message")
             logger.event(UPDATE_LOG_ID, "UPDATE", "UPDATE_CHECK_FAILED", JSONObject().apply {
                 put("type", error.javaClass.name)
                 put("message", message)
@@ -152,7 +153,7 @@ internal class UpdateRepository @Inject constructor(
             _state.value = _state.value.copy(
                 status = UpdateStatus.FAILED,
                 source = source,
-                message = "Release 中没有可自动选择的 ARM64 APK",
+                message = "No compatible ARM64 APK in the release.",
             )
             return
         }
@@ -168,7 +169,7 @@ internal class UpdateRepository @Inject constructor(
             release = release,
             source = source,
             totalBytes = asset.sizeBytes,
-            message = if (source == UpdateSource.MIRROR) "正在通过镜像下载" else "正在通过 GitHub 下载",
+            message = "Downloading from GitHub…",
         )
         logger.event(UPDATE_LOG_ID, "UPDATE", "UPDATE_DOWNLOAD_STARTED", JSONObject().apply {
             put("source", source.name.lowercase())
@@ -177,23 +178,23 @@ internal class UpdateRepository @Inject constructor(
         })
         try {
             downloadFile(updateDownloadUrl(asset.url, source), partial, asset)
-            _state.value = _state.value.copy(status = UpdateStatus.VALIDATING, message = "正在验证安装包")
+            _state.value = _state.value.copy(status = UpdateStatus.VALIDATING, message = "Verifying APK…")
             validatePackage(partial, asset)
-            check(partial.renameTo(destination)) { "无法完成更新文件写入" }
+            check(partial.renameTo(destination)) { "Failed to save update file." }
             readyApk = destination
             _state.value = _state.value.copy(
                 status = UpdateStatus.READY_TO_INSTALL,
                 downloadedBytes = destination.length(),
                 totalBytes = destination.length(),
                 bytesPerSecond = 0L,
-                message = "安装包验证通过，等待安装",
+                message = "APK verified. Ready to install.",
             )
         } catch (cancelled: CancellationException) {
             partial.delete()
             _state.value = UpdateUiState(
                 status = UpdateStatus.AVAILABLE,
                 release = release,
-                message = "已取消更新下载",
+                message = "Update download cancelled.",
             )
             throw cancelled
         } catch (error: Throwable) {
@@ -203,7 +204,7 @@ internal class UpdateRepository @Inject constructor(
                 _state.value = UpdateUiState(
                     status = UpdateStatus.AVAILABLE,
                     release = release,
-                    message = "已取消更新下载",
+                    message = "Update download cancelled.",
                 )
                 return@withLock
             }
@@ -212,11 +213,7 @@ internal class UpdateRepository @Inject constructor(
                 status = UpdateStatus.FAILED,
                 release = release,
                 source = source,
-                message = if (source == UpdateSource.MIRROR) {
-                    "镜像下载失败：$message"
-                } else {
-                    "GitHub 下载失败：$message"
-                },
+                message = "GitHub download failed: $message",
             )
             logger.event(UPDATE_LOG_ID, "UPDATE", "UPDATE_SOURCE_FAILED", JSONObject().apply {
                 put("source", source.name.lowercase())
@@ -261,12 +258,7 @@ internal class UpdateRepository @Inject constructor(
     }
 
     fun releasePageRequest(): UpdateLaunchRequest.OpenReleasePage {
-        val url = if (BuildConfig.APPLICATION_ID == "com.harrykeiichi.multiplatformdownloader.test") {
-            "https://github.com/harrykeiichi/multi-platform-downloader-android/actions"
-        } else {
-            _state.value.release?.pageUrl
-                ?: "https://github.com/Lyx10000/multi-platform-downloader-android/releases/latest"
-        }
+        val url = "https://github.com/harrykeiichi/multi-platform-downloader-android/releases/latest"
         return UpdateLaunchRequest.OpenReleasePage(
             Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
@@ -278,7 +270,7 @@ internal class UpdateRepository @Inject constructor(
         try {
             for (redirectIndex in 0..MAX_REDIRECTS) {
                 currentCoroutineContext().ensureActive()
-                require(URI(currentUrl).scheme.equals("https", ignoreCase = true)) { "更新下载只允许 HTTPS" }
+                require(isTrustedUpdateDownloadTarget(currentUrl)) { "Untrusted update download address." }
                 val call = client.newCall(
                     Request.Builder()
                         .url(currentUrl)
@@ -292,7 +284,7 @@ internal class UpdateRepository @Inject constructor(
                     val location = candidate.header("Location")
                     candidate.close()
                     if (location.isNullOrBlank() || redirectIndex >= MAX_REDIRECTS) {
-                        throw IOException("更新地址重定向异常")
+                        throw IOException("Invalid update redirect.")
                     }
                     currentUrl = URI(currentUrl).resolve(location).toString()
                 } else {
@@ -300,9 +292,9 @@ internal class UpdateRepository @Inject constructor(
                     break
                 }
             }
-            val finalResponse = response ?: throw IOException("更新地址重定向次数过多")
-            if (!finalResponse.isSuccessful) throw IOException("下载 HTTP ${finalResponse.code}")
-            val body = finalResponse.body ?: throw IOException("更新响应为空")
+            val finalResponse = response ?: throw IOException("Too many update redirects.")
+            if (!finalResponse.isSuccessful) throw IOException("Download HTTP ${finalResponse.code}")
+            val body = finalResponse.body ?: throw IOException("Empty update response.")
             val responseLength = body.contentLength().takeIf { it > 0L } ?: asset.sizeBytes
             var received = 0L
             var sampleBytes = 0L
@@ -345,16 +337,16 @@ internal class UpdateRepository @Inject constructor(
 
     private fun validatePackage(file: File, asset: UpdateAsset) {
         try {
-            require(file.length() > 0L) { "安装包为空" }
-            if (asset.sizeBytes > 0L) require(file.length() == asset.sizeBytes) { "安装包大小与 Release 不一致" }
+            require(file.length() > 0L) { "Empty APK." }
+            if (asset.sizeBytes > 0L) require(file.length() == asset.sizeBytes) { "APK size does not match release." }
             file.inputStream().use { input ->
-                require(input.read() == 'P'.code && input.read() == 'K'.code) { "下载内容不是 APK 文件" }
+                require(input.read() == 'P'.code && input.read() == 'K'.code) { "Downloaded file is not an APK." }
             }
             if (asset.sha256.isNotBlank()) {
-                require(file.sha256() == asset.sha256) { "安装包 SHA-256 校验失败" }
+                require(file.sha256() == asset.sha256) { "APK SHA-256 verification failed." }
             }
             val archive = packageInfo(file.absolutePath)
-                ?: throw IllegalArgumentException("系统无法读取安装包信息")
+                ?: throw IllegalArgumentException("Unable to read APK metadata.")
             val current = currentPackageInfo()
             val archiveSigners = signerDigests(archive)
             val currentSigners = signerDigests(current)
@@ -425,6 +417,6 @@ internal class UpdateRepository @Inject constructor(
         private const val UPDATE_LOG_ID = "app-update"
         private const val MAX_REDIRECTS = 5
         private const val LATEST_RELEASE_API =
-            "https://api.github.com/repos/Lyx10000/multi-platform-downloader-android/releases/latest"
+            "https://api.github.com/repos/harrykeiichi/multi-platform-downloader-android/releases/latest"
     }
 }
