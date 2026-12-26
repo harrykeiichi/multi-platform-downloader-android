@@ -1,5 +1,19 @@
 # 多平台下载器
 
+## MultiPlatform Downloader Custom（Android 自訂版）
+
+此為 [Lyx10000 原始專案](https://github.com/Lyx10000/multi-platform-downloader-android) 嘅獨立 Android fork，主要改善香港及海外用戶嘅日常單作品下載體驗。保留原作者及 MIT License。
+
+- [自訂版最新版 APK](https://github.com/harrykeiichi/multi-platform-downloader-android/releases/latest)（ARM64）
+- [Android 自訂版使用及發布說明](android/README.md)
+- [自訂版版本更新紀錄](android/CHANGELOG.md)
+
+自訂版擁有獨立 App 識別碼、下載目錄及永久簽名，與原版、早期測試版分開。更新請使用自訂版 Releases 或 App 內置 Updates。
+
+---
+
+## 原作者專案說明
+
 一款运行在 Android 手机上的多平台媒体下载工具，支持保存视频、图片、音频和图文内容，并提供作者作品管理与批量下载。
 
 应用会优先选择当前能够获取的高质量资源，也支持用户手动选择清晰度。受平台接口、账号权限和作品状态影响，不保证能够取得作者上传前的原始文件。

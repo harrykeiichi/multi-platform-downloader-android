@@ -3,6 +3,11 @@ name: Custom Android signed release
 on:
   push:
     branches: [custom-v1.0]
+    # 只喺 Android 非 Markdown 檔案更改時自動編譯；文件及單獨工作流程更改唔觸發發布。
+    paths:
+      - 'android/**'
+      - '!android/*.md'
+      - '!android/**/*.md'
   workflow_dispatch:
 
 permissions:

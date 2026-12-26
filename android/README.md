@@ -1,24 +1,36 @@
-# Android 多平台下载器
+# MultiPlatform Downloader Custom — Android
 
-## Custom v1.0.2
+本分支係獨立自訂版，原作者及 MIT License 保持不變。
 
-- 新增國際版 RedNote 官方登入入口，只有作品明確要求登入時先嘗試已儲存嘅獨立憑證。
-- 每次連結只嘗試一次已儲存 RedNote 憑證，拒絕或逾時時停止；唔會將登入資料傳畀短網址或中國版網站。
-- 改善登入要求同網絡逾時提示，保持免登入優先及原有資料夾。
-- 國際版登入流程仍須實機確認，登入唔代表一定可下載所有作品。
+- [下載最新版 APK](https://github.com/harrykeiichi/multi-platform-downloader-android/releases/latest)
+- [版本更新紀錄](CHANGELOG.md)
+- [原作者專案](https://github.com/Lyx10000/multi-platform-downloader-android)
 
-## Custom v1.0.1
+## 自訂版使用說明
 
-此分支係獨立自訂版，保留原版 App。V1.0.1 已實機確認 RedNote 圖片同行影片可下載，並修正國際版 CDN 嘅 HTTPS 兼容及分享重複畫面問題。
+- 支援 Android 10 或以上、ARM64 裝置。
+- 分享支援平台嘅單作品連結至 App，或者貼上連結解析。實際可下載內容取決於作品權限及平台回傳資料。
+- RedNote 國際版以免登入解析優先；如官方網站要求登入，使用獨立嘅 RedNote sign-in，完成後撳 Continue 再解析一次。唔會將中國版及國際版憑證互傳，亦唔會自動監察或批量抓取作者作品。
+- 預設下載目錄：`Download/MultiPlatformDownloaderCustom/`。可喺 设置 → 保存位置 → 选择目录 更改；唔會自動搬移舊檔案。
+- 診斷 ZIP 位置：`Download/MultiPlatformDownloaderCustom/diagnostics/`。
+- 正式版 App 識別碼：`com.harrykeiichi.multiplatformdownloader.custom`；與原版及早期測試版獨立，可同時安裝。
+- 只從自家 GitHub Releases 檢查及下載更新；安裝前驗證 APK 版本、簽名同檔案完整性。喺 设置 → Updates → Check for updates 檢查版本。如第一次安裝授權後返回 App，可能需要再撳 Install update。
+- 現有已下載媒體、正式版私有設定及任務資料唔需要因正常覆蓋升級而搬動。
 
-- 預設下載目錄：`Download/MultiPlatformDownloaderCustom/`（原版、測試版及正式版嘅媒體分開）。
-- 安裝包識別碼：`com.harrykeiichi.multiplatformdownloader.custom`（獨立正式版識別碼，後續以固定正式簽名更新）。
-- 正式版只從[自家 GitHub Releases](https://github.com/harrykeiichi/multi-platform-downloader-android/releases/latest)檢查及下載更新，驗證 APK 簽名、版本同檔案完整性。
-- 正式版可與原版及 Debug 測試版同時安裝，無需解除安裝舊版；正式版會由全新設定及任務紀錄開始，舊下載媒體維持原有位置。
-- 正式發布由 GitHub Actions 執行，必須配置 `ANDROID_KEYSTORE_BASE64` 同 `ANDROID_KEYSTORE_PASSWORD`。私鑰唔可以提交到 GitHub 程式碼；請安全備份。
-- 未配置金鑰時，工作流程只會編譯同測試，唔會建立正式 Release。
+## 自訂版開發及發布
 
-以下係原作者正式版說明。
+- 開發分支：`custom-v1.0`。原版分支保留。
+- 使用 GitHub Actions 自動測試、編譯、簽名及發布。只有 Android 專案（非 Markdown 文件）有更改嘅 push 先會觸發自動編譯；純文件更新及單獨調整發布流程唔會觸發 build。
+- 每次正式版本應同步更新 `android/CHANGELOG.md`、版本名稱及遞增版本編號，並準備對應 GitHub Release 說明；如使用方式有改動，再更新本 README。
+- 正式發布需配置 `ANDROID_KEYSTORE_BASE64` 同 `ANDROID_KEYSTORE_PASSWORD`。私鑰同密碼唔可以提交去 GitHub 程式碼或公開；請安全備份及保持同一永久金鑰。
+- 未配置金鑰時，工作流程只會編譯及測試，唔會發布未簽名 APK。
+- 純文件修改不需要增加 App 版本號。
+
+---
+
+## 原作者正式版說明
+
+以下係保留嘅上游文件，包括原版識別碼、路徑、下載連結及建置方式；自訂版設定以本文上半部為準。
 
 多平台下载器是一款 Android 应用，支持下载多个平台的视频、图片、音频和图文内容。
 
