@@ -16,8 +16,8 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        // 保留自訂版識別碼，後續正式版用固定簽名覆蓋更新。
-        applicationId = "com.harrykeiichi.multiplatformdownloader.test"
+        // 正式自訂版採用獨立識別碼，原版及測試版可同時安裝。
+        applicationId = "com.harrykeiichi.multiplatformdownloader.custom"
         minSdk = 29
         targetSdk = 34
         versionCode = 49

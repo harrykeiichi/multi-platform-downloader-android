@@ -12,16 +12,16 @@ import org.junit.Test
 class LegacyCompatibilityTest {
     @Test
     fun `current and legacy identities remain deliberately distinct`() {
-        assertEquals("MultiPlatformDownloaderTest", ProductIdentity.DEFAULT_DOWNLOAD_DIRECTORY)
+        assertEquals("MultiPlatformDownloaderCustom", ProductIdentity.DEFAULT_DOWNLOAD_DIRECTORY)
         assertEquals("com.local.douyindownloader", LegacyCompatibility.PUBLISHED_APPLICATION_ID)
         assertEquals("DouyinDownloader", LegacyCompatibility.DOWNLOAD_DIRECTORY)
         assertNotEquals(ProductIdentity.DEFAULT_DOWNLOAD_DIRECTORY, LegacyCompatibility.DOWNLOAD_DIRECTORY)
     }
 
     @Test
-    fun `test storage lookup uses only the isolated root`() {
+    fun `custom storage lookup uses only the isolated root`() {
         assertEquals(
-            listOf("MultiPlatformDownloaderTest"),
+            listOf("MultiPlatformDownloaderCustom"),
             LegacyCompatibility.readableDownloadDirectories,
         )
         assertTrue(LegacyCompatibility.readableDownloadDirectories.distinct().size == 1)

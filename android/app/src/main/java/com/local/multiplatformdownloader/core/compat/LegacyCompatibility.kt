@@ -3,8 +3,8 @@ package com.local.multiplatformdownloader.core.compat
 
 /** Stable names used by current builds. */
 object ProductIdentity {
-    // 測試版使用獨立下載目錄，避免管理原版檔案。
-    const val DEFAULT_DOWNLOAD_DIRECTORY = "MultiPlatformDownloaderTest"
+    // 正式版使用獨立下載目錄，避免管理原版及測試版檔案。
+    const val DEFAULT_DOWNLOAD_DIRECTORY = "MultiPlatformDownloaderCustom"
 }
 
 /**

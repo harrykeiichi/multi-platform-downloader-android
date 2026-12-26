@@ -4,10 +4,10 @@
 
 此分支係獨立自訂版，保留原版 App。V1.0.1 已實機確認 RedNote 圖片同行影片可下載，並修正國際版 CDN 嘅 HTTPS 兼容及分享重複畫面問題。
 
-- 預設下載目錄：`Download/MultiPlatformDownloaderTest/`（沿用原測試版，避免搬動現有媒體）。
-- 安裝包識別碼：`com.harrykeiichi.multiplatformdownloader.test`（沿用，後續以固定正式簽名更新）。
+- 預設下載目錄：`Download/MultiPlatformDownloaderCustom/`（原版、測試版及正式版嘅媒體分開）。
+- 安裝包識別碼：`com.harrykeiichi.multiplatformdownloader.custom`（獨立正式版識別碼，後續以固定正式簽名更新）。
 - 正式版只從[自家 GitHub Releases](https://github.com/harrykeiichi/multi-platform-downloader-android/releases/latest)檢查及下載更新，驗證 APK 簽名、版本同檔案完整性。
-- 初次由 Debug 測試版轉到正式簽名時，Android 可能需要先移除測試版；已存公開下載目錄嘅媒體不應因版本更改而搬動，但 App 私有設定與任務會重置。
+- 正式版可與原版及 Debug 測試版同時安裝，無需解除安裝舊版；正式版會由全新設定及任務紀錄開始，舊下載媒體維持原有位置。
 - 正式發布由 GitHub Actions 執行，必須配置 `ANDROID_KEYSTORE_BASE64` 同 `ANDROID_KEYSTORE_PASSWORD`。私鑰唔可以提交到 GitHub 程式碼；請安全備份。
 - 未配置金鑰時，工作流程只會編譯同測試，唔會建立正式 Release。
 

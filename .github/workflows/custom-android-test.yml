@@ -11,7 +11,7 @@ permissions:
 # 同一分支只發布一個版本，避免重複建立 Release。
 concurrency:
   group: custom-android-release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -81,7 +81,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ needs.build.outputs.version }}
         run: |
-          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/custom-v1.0" --jq .object.sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::Outdated workflow commit; publication skipped."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
             echo "::notice::Release signing secrets are not configured. Build verified; publication skipped."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           elif gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -119,11 +123,11 @@ jobs:
           umask 077
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keydir/release.p12"
           mkdir -p release
-          apk="release/MultiPlatformDownloader-$VERSION-arm64.apk"
+          apk="release/MultiPlatformDownloaderCustom-$VERSION-arm64.apk"
           "$tools/zipalign" -P 16 -f 4 unsigned/app-release-unsigned.apk "$keydir/aligned.apk"
           "$tools/apksigner" sign --ks "$keydir/release.p12" --ks-type PKCS12 --ks-key-alias custom-release --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD --out "$apk" "$keydir/aligned.apk"
           "$tools/apksigner" verify --verbose --print-certs "$apk"
-          (cd release && sha256sum "MultiPlatformDownloader-$VERSION-arm64.apk" > "MultiPlatformDownloader-$VERSION-arm64.apk.sha256")
+          (cd release && sha256sum "MultiPlatformDownloaderCustom-$VERSION-arm64.apk" > "MultiPlatformDownloaderCustom-$VERSION-arm64.apk.sha256")
       - name: Publish signed GitHub release
         if: steps.signing.outputs.ready == 'true'
         env:
@@ -132,5 +136,5 @@ jobs:
         run: |
           set -euo pipefail
           tag="v$VERSION"
-          apk="release/MultiPlatformDownloader-$VERSION-arm64.apk"
-          gh release create "$tag" "$apk" "$apk.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MultiPlatform Downloader $VERSION" --latest --notes "Custom signed Android ARM64 release. RedNote international photo/video HTTPS compatibility, single-instance sharing, and secure direct GitHub updates. Install once with the permanent signing key; future releases signed with the same key can update in place."
+          apk="release/MultiPlatformDownloaderCustom-$VERSION-arm64.apk"
+          gh release create "$tag" "$apk" "$apk.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MultiPlatform Downloader Custom $VERSION" --latest --notes "Custom signed Android ARM64 release. RedNote international photo/video HTTPS compatibility, single-instance sharing, and secure direct GitHub updates. Separate custom app and download folder; original and test installations remain intact. Future releases signed with the same key can update in place."

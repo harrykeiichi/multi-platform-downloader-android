@@ -14,7 +14,7 @@ class TaskFolderNavigatorTest {
     @Test
     fun `default root document id is stable`() {
         assertEquals(
-            "primary:Download/MultiPlatformDownloaderTest",
+            "primary:Download/MultiPlatformDownloaderCustom",
             defaultDirectoryDocumentId(null),
         )
     }
@@ -22,13 +22,13 @@ class TaskFolderNavigatorTest {
     @Test
     fun `task folder is appended to default document id`() {
         assertEquals(
-            "primary:Download/MultiPlatformDownloaderTest/2026-09-04_12-30-00_abcdef12",
+            "primary:Download/MultiPlatformDownloaderCustom/2026-09-04_12-30-00_abcdef12",
             defaultDirectoryDocumentId("2026-09-04_12-30-00_abcdef12"),
         )
     }
 
     @Test
-    fun `test build does not access original legacy directory`() {
+    fun `custom build does not access the original legacy directory`() {
         assertEquals(
             emptyList<String>(),
             legacyDirectoryDocumentIds("legacy-task"),
