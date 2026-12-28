@@ -370,6 +370,8 @@ data class TaskSpec(
     val sharedDestination: Boolean = false,
     // 固定儲存日期，重新下載時唔會因為重新解析而改變原有檔名日期。
     val destinationTimestamp: Long = 0L,
+    // 明確唔按作者整理；舊任務冇此欄位時維持舊有歸類邏輯。
+    val explicitIndependentDestination: Boolean = false,
 ) {
     fun toJson(): String = JSONObject().apply {
         put("task_id", taskId)
@@ -394,6 +396,7 @@ data class TaskSpec(
         put("bilibili_batch_quality", bilibiliBatchQuality)
         put("shared_destination", sharedDestination)
         put("destination_timestamp", destinationTimestamp)
+        put("explicit_independent_destination", explicitIndependentDestination)
         zhihuCommentRequest?.let { put("zhihu_comment_request", it.toJson()) }
         pendingRedownload?.let { put("pending_redownload", it.toJson()) }
     }.toString()
@@ -430,6 +433,7 @@ data class TaskSpec(
                 bilibiliBatchQuality = root.optString("bilibili_batch_quality"),
                 sharedDestination = root.optBoolean("shared_destination"),
                 destinationTimestamp = root.optLong("destination_timestamp").coerceAtLeast(0L),
+                explicitIndependentDestination = root.optBoolean("explicit_independent_destination"),
                 zhihuCommentRequest = root.optJSONObject("zhihu_comment_request")
                     ?.let(ZhihuCommentRequest::fromJson),
                 pendingRedownload = root.optJSONObject("pending_redownload")
@@ -567,6 +571,7 @@ data class TaskRecord(
     val bilibiliTitle: String = "",
     val coverUrl: String = "",
     val publishedAt: Long = 0L,
+    val explicitIndependentDestination: Boolean = false,
 ) {
     val outputUris: List<String> get() = outputs.map(TaskOutput::uri)
 }

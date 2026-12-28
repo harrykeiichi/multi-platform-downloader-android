@@ -182,8 +182,9 @@ internal class TaskRedownloadCoordinator @Inject constructor(
         }
         val selectedVariant = match.index.coerceAtLeast(0)
         val selectedMode = overrideSettings?.mode ?: originalSpec.mode
-        val refreshedAuthorKey = creatorRepository.upsertFromParse(refreshed)
-            .ifBlank { originalSpec.authorKey }
+        // 重新下載唔可以自行將明確獨立保存嘅作品歸入作者庫。
+        val refreshedAuthorKey = if (originalSpec.explicitIndependentDestination) "" else
+            creatorRepository.upsertFromParse(refreshed).ifBlank { originalSpec.authorKey }
         val preflight = sourceValidator.validate(refreshed, selectedVariant, selectedMode)
         logger.event(task.id, "REDOWNLOAD", "SOURCE_PREFLIGHT_COMPLETE", JSONObject().apply {
             put("required_groups", preflight.requiredGroups)

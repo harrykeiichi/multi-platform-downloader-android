@@ -219,9 +219,10 @@ internal fun creatorKey(platform: SourcePlatform, stableId: String): String =
 internal fun creatorWorkKey(platform: SourcePlatform, contentId: String): String =
     "${platform.wireValue}:${contentId.trim()}"
 
-internal fun taskCreatorKey(task: TaskRecord): String = task.authorKey.ifBlank {
-    task.authorStableId.takeIf(String::isNotBlank)?.let { creatorKey(task.platform, it) }.orEmpty()
-}
+internal fun taskCreatorKey(task: TaskRecord): String =
+    if (task.explicitIndependentDestination) "" else task.authorKey.ifBlank {
+        task.authorStableId.takeIf(String::isNotBlank)?.let { creatorKey(task.platform, it) }.orEmpty()
+    }
 
 internal fun List<CreatorMetric>.toMetricsJson(): String = JSONArray().apply {
     forEach { metric -> put(JSONObject().put("label", metric.label).put("value", metric.value)) }

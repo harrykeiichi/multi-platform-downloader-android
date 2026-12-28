@@ -43,6 +43,10 @@ import com.local.multiplatformdownloader.core.model.MediaKind
 import com.local.multiplatformdownloader.core.model.ParseResult
 import com.local.multiplatformdownloader.core.model.SourcePlatform
 import com.local.multiplatformdownloader.feature.zhihuarchive.ZhihuQuestionDownloadScope
+import com.local.multiplatformdownloader.core.settings.FolderManagementMode
+import com.local.multiplatformdownloader.core.storage.OtherFolderSelection
+import com.local.multiplatformdownloader.core.storage.downloadFolderRootKey
+import kotlinx.coroutines.CancellationException
 
 
 @Composable
@@ -56,9 +60,12 @@ internal fun ResultScreen(
     onVariant: (Int) -> Unit,
     onAttachmentVariant: (String, Int) -> Unit,
     onMode: (DownloadMode) -> Unit,
-    authorAlreadySaved: Boolean,
-    canArchiveAuthor: Boolean,
-    onDownload: (Boolean) -> Unit,
+    viewModel: MainViewModel,
+    folderManagement: FolderManagementMode,
+    customTreeUri: String?,
+    settingsLoaded: Boolean,
+    queueSubmitting: Boolean,
+    onDownload: (AuthorDestinationSelection) -> Unit,
     onDownloadQuestion: (ZhihuQuestionDownloadScope, Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -66,9 +73,54 @@ internal fun ResultScreen(
         mutableStateOf(ZhihuQuestionDownloadScope.FIRST_PAGE)
     }
     var includeComments by remember(result.contentId) { mutableStateOf(true) }
-    var archiveAuthor by remember(result.contentId) { mutableStateOf(false) }
-    LaunchedEffect(result.contentId, authorAlreadySaved, canArchiveAuthor) {
-        if (authorAlreadySaved || !canArchiveAuthor) archiveAuthor = false
+    val hasStableAuthor = result.question == null && result.authorStableId.isNotBlank()
+    // 每次解析新作品先依完整 ID 查一次；用戶自己改咗選項之後唔自動覆蓋。
+    var archiveAuthor by remember(result) { mutableStateOf<Boolean?>(if (hasStableAuthor) null else false) }
+    var authorLookupError by remember(result) { mutableStateOf(false) }
+    var authorLookupRefresh by remember(result) { mutableStateOf(0) }
+    LaunchedEffect(result, authorLookupRefresh) {
+        if (hasStableAuthor && archiveAuthor == null) {
+            authorLookupError = false
+            try {
+                archiveAuthor = viewModel.isKnownAuthor(result)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                authorLookupError = true
+            }
+        }
+    }
+    val rootKey = downloadFolderRootKey(customTreeUri)
+    // 根目錄、模式或作品轉變時，唔可以沿用上一個手動選擇。
+    var otherFolder by remember(result, rootKey, folderManagement, archiveAuthor) {
+        mutableStateOf<OtherFolderSelection?>(null)
+    }
+    var showOtherFolders by remember(result, rootKey, folderManagement, archiveAuthor) { mutableStateOf(false) }
+    var originalFolder by remember(result, rootKey, folderManagement) { mutableStateOf<String?>(null) }
+    val showManualOptions = archiveAuthor == true && folderManagement == FolderManagementMode.MANUAL
+    LaunchedEffect(result, rootKey, showManualOptions) {
+        if (showManualOptions) {
+            try {
+                originalFolder = viewModel.originalAuthorFolder(result)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                originalFolder = null
+            }
+        }
+    }
+    if (showOtherFolders && showManualOptions && canUseOtherFolder(result, folderManagement)) {
+        ManualAuthorFolderDialog(
+            result = result,
+            customTreeUri = customTreeUri,
+            initialSelection = otherFolder,
+            scanFolders = { viewModel.scanAuthorFolders(result, customTreeUri) },
+            onSelect = {
+                otherFolder = it
+                showOtherFolders = false
+            },
+            onDismiss = { showOtherFolders = false },
+        )
     }
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -321,56 +373,85 @@ internal fun ResultScreen(
                 }
             }
         }
-        if (result.question == null && result.authorStableId.isNotBlank()) {
+        if (hasStableAuthor) {
             item {
-                if (authorAlreadySaved) {
-                    Text(
-                        "该作者已收藏，下载完成后将归入作者本地库",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = canArchiveAuthor) {
-                                archiveAuthor = !archiveAuthor
-                            },
+                        Modifier.fillMaxWidth().clickable(enabled = archiveAuthor != null && !queueSubmitting && settingsLoaded) {
+                            archiveAuthor = archiveAuthor != true
+                        },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(
-                            checked = archiveAuthor,
-                            enabled = canArchiveAuthor,
-                            onCheckedChange = { archiveAuthor = it },
+                            checked = archiveAuthor == true,
+                            enabled = archiveAuthor != null && !queueSubmitting && settingsLoaded,
+                            onCheckedChange = null,
                         )
                         Column {
-                            Text("收藏作者并归入作者本地库")
+                            Text("Organize by Author")
                             Text(
-                                if (canArchiveAuthor) {
-                                    "关闭时作为独立作品保存"
-                                } else {
-                                    "该作者已有活动任务，完成或取消后才能收藏"
-                                },
+                                if (archiveAuthor == null) "Checking author..." else "Uncheck to save as an independent download.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
+                    if (authorLookupError) {
+                        Text("Could not check author information.")
+                        TextButton(onClick = { authorLookupRefresh++ }) { Text("Retry") }
+                    }
+                    if (showManualOptions) {
+                        Row(
+                            Modifier.fillMaxWidth().selectable(otherFolder == null, enabled = !queueSubmitting) {
+                                otherFolder = null
+                            },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = otherFolder == null, onClick = null, enabled = !queueSubmitting)
+                            Column {
+                                Text("Original Author Folder")
+                                originalFolder?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                otherFolder != null,
+                                enabled = canUseOtherFolder(result, folderManagement) && !queueSubmitting,
+                            ) { showOtherFolders = true },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = otherFolder != null, onClick = null,
+                                enabled = canUseOtherFolder(result, folderManagement) && !queueSubmitting)
+                            Column {
+                                Text("Other Folder")
+                                otherFolder?.let {
+                                    Text(if (it.createNew) "${it.relativePath} (new folder)" else it.relativePath,
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (!canUseOtherFolder(result, folderManagement)) {
+                                    Text("Documents and multipart videos keep their original folder structure.",
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                    if (queueSubmitting) Text("Confirming download destination...")
                 }
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onBack) { Text("返回") }
+                OutlinedButton(onClick = onBack, enabled = !queueSubmitting) { Text("返回") }
                 Button(
                     onClick = {
                         if (result.question != null) {
                             onDownloadQuestion(questionScope, includeComments)
                         } else {
-                            onDownload(archiveAuthor)
+                            onDownload(AuthorDestinationSelection(archiveAuthor == true, otherFolder))
                         }
                     },
-                    enabled = if (result.platform == SourcePlatform.BILIBILI && result.bilibiliParts.size > 1 && selectedBilibiliCids.isEmpty()) false else if (result.attachments.isNotEmpty()) {
+                    enabled = settingsLoaded && !queueSubmitting && archiveAuthor != null &&
+                        !showOtherFolders && (if (result.platform == SourcePlatform.BILIBILI && result.bilibiliParts.size > 1 && selectedBilibiliCids.isEmpty()) false else if (result.attachments.isNotEmpty()) {
                         result.attachments.all { attachment ->
                             if (attachment.kind == MediaAttachmentKind.IMAGE) {
                                 attachment.imageCandidates.isNotEmpty()
@@ -380,7 +461,7 @@ internal fun ResultScreen(
                         }
                     } else {
                         result.kind != MediaKind.VIDEO || result.variants.isNotEmpty()
-                    },
+                    }),
                 ) {
                     Text(
                         when (result.kind) {

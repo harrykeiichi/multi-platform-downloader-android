@@ -10,6 +10,7 @@ import com.local.multiplatformdownloader.core.settings.pathsForAuthor
 import com.local.multiplatformdownloader.core.storage.DownloadFolderEntry
 import com.local.multiplatformdownloader.core.storage.DownloadFolderScan
 import com.local.multiplatformdownloader.core.storage.DownloadFolderScanner
+import com.local.multiplatformdownloader.core.storage.OtherFolderSelection
 import com.local.multiplatformdownloader.core.storage.downloadFolderRootKey
 import com.local.multiplatformdownloader.core.storage.validDownloadFolderPath
 import javax.inject.Inject
@@ -30,6 +31,13 @@ internal class AuthorFolderCatalog @Inject constructor(
     private val settings: SettingsRepository,
 ) {
     // 先以平台同完整 Stable ID 搵收藏紀錄，改名唔會影響身份。
+    suspend fun isKnownAuthor(result: ParseResult): Boolean {
+        if (result.authorStableId.isBlank()) return false
+        val key = creatorKey(result.platform, result.authorStableId)
+        return creators.getCreator(key) != null ||
+            settings.authorFolderBindings().any { it.authorKey == key }
+    }
+
     suspend fun originalFolder(result: ParseResult): String? {
         if (result.authorStableId.isBlank()) return null
         val key = creatorKey(result.platform, result.authorStableId)
@@ -62,6 +70,9 @@ internal class AuthorFolderCatalog @Inject constructor(
         return AuthorFolderOptions(key, original, matchExistingAuthorFolders(scanned.folders, recognized), scanned)
     }
 
+    suspend fun prepareManualFolder(customTreeUri: String?, selection: OtherFolderSelection): String =
+        scanner.prepareManualFolder(customTreeUri, selection)
+
     suspend fun remember(result: ParseResult, customTreeUri: String?, relativePath: String) {
         if (result.authorStableId.isBlank()) return
         require(validDownloadFolderPath(relativePath))
@@ -82,6 +93,7 @@ internal fun matchExistingAuthorFolders(
 ): List<DownloadFolderEntry> = folders.filter { it.writable && it.relativePath in knownPaths }
 
 internal fun recordedAuthorFolder(spec: TaskSpec, authorKey: String, rootKey: String): String? {
+    if (spec.explicitIndependentDestination) return null
     val key = spec.authorKey.ifBlank {
         spec.result.authorStableId.takeIf(String::isNotBlank)
             ?.let { creatorKey(spec.result.platform, it) }.orEmpty()

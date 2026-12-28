@@ -257,6 +257,7 @@ private fun TaskIndexRow.toRecord(payload: TaskRecordPayload): TaskRecord {
         bilibiliTitle = spec.bilibiliTitle,
         coverUrl = spec.coverUrl,
         publishedAt = spec.publishedAt,
+        explicitIndependentDestination = spec.explicitIndependentDestination,
     )
 }
 
@@ -284,6 +285,7 @@ private data class TaskRecordSpec(
     val bilibiliTitle: String = "",
     val coverUrl: String = "",
     val publishedAt: Long = 0L,
+    val explicitIndependentDestination: Boolean = false,
 )
 
 private fun TaskSpec.toRecordSpec() = TaskRecordSpec(
@@ -304,6 +306,7 @@ private fun TaskSpec.toRecordSpec() = TaskRecordSpec(
     bilibiliTitle = result.bilibiliTitle.take(120),
     coverUrl = result.coverUrl,
     publishedAt = result.publishedAt,
+    explicitIndependentDestination = explicitIndependentDestination,
 )
 
 private fun TaskPayloadRow.toRecordPayload(): TaskRecordPayload {

@@ -32,9 +32,6 @@ import com.local.multiplatformdownloader.core.model.SourcePlatform
 import com.local.multiplatformdownloader.feature.creator.CreatorLibraryUiState
 import com.local.multiplatformdownloader.feature.creator.CreatorLibraryViewModel
 import com.local.multiplatformdownloader.feature.creator.HomeInputMode
-import com.local.multiplatformdownloader.feature.creator.creatorKey
-import com.local.multiplatformdownloader.feature.creator.taskCreatorKey
-import com.local.multiplatformdownloader.feature.tasks.isTaskQueueVisible
 import com.local.multiplatformdownloader.platform.common.PlatformCredentialState
 @Composable
 internal fun HomeScreen(
@@ -186,12 +183,6 @@ internal fun HomeScreen(
 
         ParseUiState.Parsing -> ParsingStatus("正在读取原始媒体和完整质量档位……")
         is ParseUiState.Ready -> {
-            val parsedCreatorKey = state.result.authorStableId.takeIf(String::isNotBlank)
-                ?.let { creatorKey(state.result.platform, it) }.orEmpty()
-            val authorAlreadySaved = creatorState.creators.any { it.key == parsedCreatorKey }
-            val authorHasActiveTask = parsedCreatorKey.isNotBlank() && uiState.allTasks.any { task ->
-                taskCreatorKey(task) == parsedCreatorKey && isTaskQueueVisible(task)
-            }
             ResultScreen(
                 result = state.result,
                 selectedVariant = uiState.selectedVariant,
@@ -202,11 +193,13 @@ internal fun HomeScreen(
                 onVariant = viewModel::selectVariant,
                 onAttachmentVariant = viewModel::selectAttachmentVariant,
                 onMode = viewModel::selectMode,
-                authorAlreadySaved = authorAlreadySaved,
-                canArchiveAuthor = !authorHasActiveTask,
-                onDownload = { archiveAuthor ->
-                    val taskId = viewModel.queueDownload(state.result, archiveAuthor)
-                    onShowTasks(taskId)
+                viewModel = viewModel,
+                folderManagement = uiState.folderManagement,
+                customTreeUri = uiState.customTreeUri,
+                settingsLoaded = uiState.settingsLoaded,
+                queueSubmitting = uiState.queueSubmitting,
+                onDownload = { selection ->
+                    viewModel.queueDownload(state.result, selection, onShowTasks)
                 },
                 onDownloadQuestion = { scope, includeComments ->
                     val taskId = viewModel.queueQuestionArchive(state.result, scope, includeComments)

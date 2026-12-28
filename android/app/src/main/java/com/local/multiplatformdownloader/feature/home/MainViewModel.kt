@@ -41,6 +41,10 @@ import com.local.multiplatformdownloader.feature.creator.taskCreatorKey
 import com.local.multiplatformdownloader.feature.document.DocumentReaderData
 import com.local.multiplatformdownloader.feature.document.TaskContentCoordinator
 import com.local.multiplatformdownloader.core.settings.SettingsRepository
+import com.local.multiplatformdownloader.core.settings.FolderManagementMode
+import com.local.multiplatformdownloader.core.storage.downloadFolderRootKey
+import com.local.multiplatformdownloader.feature.creator.AuthorFolderCatalog
+import com.local.multiplatformdownloader.feature.creator.AuthorFolderOptions
 import com.local.multiplatformdownloader.feature.tasks.ManagedFileItem
 import com.local.multiplatformdownloader.feature.tasks.ManagedFileOperationResult
 import com.local.multiplatformdownloader.feature.tasks.ManagedTransferMode
@@ -130,6 +134,9 @@ data class MainUiState(
     val platformRiskCooldownMinutes: Map<SourcePlatform, Int> =
         com.local.multiplatformdownloader.core.settings.defaultPlatformRiskCooldownMinutes(),
     val customTreeUri: String? = null,
+    val folderManagement: FolderManagementMode = FolderManagementMode.AUTOMATIC,
+    val settingsLoaded: Boolean = false,
+    val queueSubmitting: Boolean = false,
     val platformCredentialStates: Map<SourcePlatform, PlatformCredentialState> =
         SourcePlatform.entries.associateWith { PlatformCredentialState.NOT_DETECTED },
     val updateState: UpdateUiState = UpdateUiState(),
@@ -154,6 +161,7 @@ class MainViewModel @Inject internal constructor(
     private val platformCredentialCoordinator: PlatformCredentialCoordinator,
     private val updateRepository: UpdateRepository,
     private val creatorRepository: CreatorLibraryRepository,
+    private val authorFolderCatalog: AuthorFolderCatalog,
     private val zhihuQuestionArchiveCoordinator: ZhihuQuestionArchiveCoordinator,
     private val zhihuQuestionRepository: ZhihuQuestionRepository,
     trackDownloadProgressRegistry: TrackDownloadProgressRegistry,
@@ -232,9 +240,13 @@ class MainViewModel @Inject internal constructor(
                 selectedMode = settings.defaultMode
                 preferH264 = settings.preferH264
                 _uiState.update {
-                    it.copy(platformRiskCooldownMinutes = settings.platformRiskCooldownMinutes)
+                    it.copy(
+                        platformRiskCooldownMinutes = settings.platformRiskCooldownMinutes,
+                        customTreeUri = settings.customTreeUri,
+                        folderManagement = settings.folderManagement,
+                        settingsLoaded = true,
+                    )
                 }
-                customTreeUri = settings.customTreeUri
                 refreshTaskMetadata(tasks)
             }
         }
@@ -544,33 +556,55 @@ class MainViewModel @Inject internal constructor(
         _uiState.update { it.copy(selectedBilibiliCids = cids) }
     }
 
-    fun queueDownload(result: ParseResult, archiveAuthor: Boolean = false): String {
+    internal suspend fun isKnownAuthor(result: ParseResult): Boolean = authorFolderCatalog.isKnownAuthor(result)
+
+    internal suspend fun scanAuthorFolders(result: ParseResult, root: String?): AuthorFolderOptions =
+        authorFolderCatalog.scan(result, root)
+
+    internal suspend fun originalAuthorFolder(result: ParseResult): String? = authorFolderCatalog.originalFolder(result)
+
+    internal fun queueDownload(
+        result: ParseResult,
+        choice: AuthorDestinationSelection,
+        onQueued: (String) -> Unit,
+    ) {
+        val current = _uiState.value
+        if (current.queueSubmitting || !current.settingsLoaded || (current.parseState as? ParseUiState.Ready)?.result != result) return
         val id = parseSession.id.ifBlank { UUID.randomUUID().toString() }
         val createdAt = System.currentTimeMillis()
-        val storageMode = if (customTreeUri.isNullOrBlank()) StorageMode.DEFAULT else StorageMode.SAF
-        val requestedCids = _uiState.value.selectedBilibiliCids.toSet()
-        val requestedAuthorKey = result.authorStableId.takeIf(String::isNotBlank)
-            ?.let { creatorKey(result.platform, it) }.orEmpty()
-        val authorBusy = requestedAuthorKey.isNotBlank() && _uiState.value.allTasks.any { task ->
-            taskCreatorKey(task) == requestedAuthorKey && isTaskQueueVisible(task)
-        }
-        val shouldArchiveAuthor = archiveAuthor && !authorBusy
-        if (archiveAuthor && authorBusy) {
-            message = "该作者有任务正在下载，本次沿用现有归类；完成或取消后才能收藏"
-        }
+        // 確認時鎖定畫面所選嘅根目錄、畫質及模式；唔讀取其後其他畫面嘅選擇。
+        val root = current.customTreeUri
+        val rootKey = downloadFolderRootKey(root)
+        val storageMode = if (root.isNullOrBlank()) StorageMode.DEFAULT else StorageMode.SAF
+        val requestedCids = current.selectedBilibiliCids.toSet()
+        _uiState.update { it.copy(queueSubmitting = true) }
         viewModelScope.launch {
             try {
-                val authorKey = creatorRepository.upsertFromParse(
-                    result = result,
-                    createAuthorIfMissing = shouldArchiveAuthor,
-                )
+                val settings = settingsRepository.current()
+                check(settings.customTreeUri == root && settings.folderManagement == current.folderManagement) {
+                    "Download settings changed. Please select the destination again."
+                }
+                require(validAuthorDestination(result, settings.folderManagement, choice, rootKey)) {
+                    "Please select a valid download destination."
+                }
+                if (storageMode == StorageMode.SAF) {
+                    check(inspector.isTreeAvailable(root.orEmpty())) { "Download folder permission is unavailable" }
+                }
+                val otherFolder = choice.otherFolder?.let { authorFolderCatalog.prepareManualFolder(root, it) }
+                val authorKey = if (choice.organizeByAuthor) {
+                    val key = creatorKey(result.platform, result.authorStableId)
+                    val known = creatorRepository.getCreator(key) != null
+                    creatorRepository.upsertFromParse(result, createAuthorIfMissing = !known)
+                } else ""
+                check(!choice.organizeByAuthor || authorKey.isNotBlank()) { "Author identity is unavailable" }
                 val profile = authorKey.takeIf(String::isNotBlank)?.let { creatorRepository.getCreator(it) }
+                check(!choice.organizeByAuthor || profile != null) { "Author folder is unavailable" }
                 val sharedDestination = profile != null && usesSharedAuthorDestination(result)
                 val taskFolder = if (authorKey.isBlank()) {
                     "独立作品/${result.platform.displayName}/${taskFolderName(createdAt, id)}"
                 } else if (sharedDestination && profile != null) {
                     // 相片及普通影片直接儲存在作者目錄，唔再建立每篇作品資料夾。
-                    creatorAuthorFolder(profile)
+                    otherFolder ?: creatorAuthorFolder(profile)
                 } else {
                     profile?.let { profile ->
                         creatorWorkFolder(
@@ -593,23 +627,24 @@ class MainViewModel @Inject internal constructor(
                     taskId = id,
                     createdAt = createdAt,
                     result = result,
-                    variantIndex = selectedVariant,
+                    variantIndex = current.selectedVariant,
                     attachmentSelections = result.attachments
                         .filter { it.kind != MediaAttachmentKind.IMAGE }
                         .map { attachment ->
                             AttachmentSelection(
                                 attachmentId = attachment.id,
-                                variantIndex = selectedAttachmentVariants[attachment.id] ?: 0,
+                                variantIndex = current.selectedAttachmentVariants[attachment.id] ?: 0,
                             )
                         },
-                    mode = selectedMode,
-                    sourceText = inputText,
+                    mode = current.selectedMode,
+                    sourceText = current.inputText,
                     storageMode = storageMode,
-                    storageRoot = customTreeUri.orEmpty(),
+                    storageRoot = root.orEmpty(),
                     taskFolder = taskFolder,
                     authorKey = authorKey,
                     sharedDestination = sharedDestination,
                     destinationTimestamp = if (sharedDestination) sharedDestinationTimestamp(result.publishedAt, createdAt) else 0L,
+                    explicitIndependentDestination = !choice.organizeByAuthor,
                 )
                 val selectedParts = if (result.platform == SourcePlatform.BILIBILI && result.bilibiliParts.size > 1) {
                     result.bilibiliParts.filter { it.cid in requestedCids }
@@ -639,15 +674,34 @@ class MainViewModel @Inject internal constructor(
                         logger.event(child.taskId, "SCHEDULE", "TASK_SUBMISSION_FAILED", JSONObject().put("message", hint))
                     }
                 }
+                // 只喺下載已成功排入背景隊列之後，先記住作者同共用資料夾嘅確實配對。
+                var bindingFailed = false
+                if (sharedDestination && submissionFailures == 0) {
+                    try {
+                        authorFolderCatalog.remember(result, root, taskFolder)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        bindingFailed = true
+                    }
+                }
                 runCatching {
                     logger.event(id, "QUALITY", "DOWNLOAD_CONFIRMED", JSONObject().apply {
-                        put("variant", selectedVariant)
-                        put("attachment_variants", selectedAttachmentVariants.size)
-                        put("mode", selectedMode.wireValue)
+                        put("variant", current.selectedVariant)
+                        put("attachment_variants", current.selectedAttachmentVariants.size)
+                        put("mode", current.selectedMode.wireValue)
                     })
                 }
-                message = if (submissionFailures == 0) "已加入后台下载" else "${submissionFailures} 个任务提交失败，可在任务页重试"
-                resetParse()
+                message = when {
+                    submissionFailures > 0 -> "$submissionFailures tasks could not start. Retry in Downloads."
+                    bindingFailed -> "Download queued, but the author folder association could not be saved."
+                    else -> "Download queued"
+                }
+                // 避免異步確認期間重設之後開啟嘅另一個解析結果。
+                if (parseSession.id == id && (parseState as? ParseUiState.Ready)?.result == result) {
+                    resetParse()
+                    onQueued(id)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
@@ -661,10 +715,11 @@ class MainViewModel @Inject internal constructor(
                         put("message", safeMessage)
                     })
                 }
-                message = "创建下载任务失败：$safeMessage"
+                message = "Could not queue download: $safeMessage"
+            } finally {
+                _uiState.update { it.copy(queueSubmitting = false) }
             }
         }
-        return id
     }
 
     fun queueQuestionArchive(
@@ -1071,6 +1126,11 @@ class MainViewModel @Inject internal constructor(
     fun setDefaultMode(mode: DownloadMode) {
         selectedMode = mode
         viewModelScope.launch { settingsRepository.setDefaultMode(mode) }
+    }
+
+    fun setFolderManagement(mode: FolderManagementMode) {
+        _uiState.update { it.copy(folderManagement = mode) }
+        viewModelScope.launch { settingsRepository.setFolderManagement(mode) }
     }
 
     fun setCustomTree(uri: Uri?) {

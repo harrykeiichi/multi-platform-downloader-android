@@ -218,7 +218,7 @@ class CreatorLibraryRepository @Inject internal constructor(
     ) { works, tasks, batches, preparations ->
         val platform = creatorKey.substringBefore(':')
         val byWork = tasks.asSequence()
-            .filter { it.authorKey == creatorKey || it.authorKey.isBlank() }
+            .filter { !it.explicitIndependentDestination && (it.authorKey == creatorKey || it.authorKey.isBlank()) }
             .filter { it.contentId.isNotBlank() && it.platform.wireValue == platform }
             .groupBy { creatorWorkKey(it.platform, bilibiliWorkId(it.platform, it.contentId)) }
         val creatorBatches = batches.filter { it.creatorKey == creatorKey }.associateBy { it.batchId }

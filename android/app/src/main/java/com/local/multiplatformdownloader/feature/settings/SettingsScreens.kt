@@ -4,6 +4,7 @@ import com.local.multiplatformdownloader.core.download.formatByteSize
 import com.local.multiplatformdownloader.core.compat.ProductIdentity
 import com.local.multiplatformdownloader.core.model.UpdateSource
 import com.local.multiplatformdownloader.core.model.SourcePlatform
+import com.local.multiplatformdownloader.core.settings.FolderManagementMode
 import com.local.multiplatformdownloader.core.settings.MAX_PLATFORM_RISK_COOLDOWN_MINUTES
 import com.local.multiplatformdownloader.core.settings.MIN_PLATFORM_RISK_COOLDOWN_MINUTES
 import com.local.multiplatformdownloader.core.model.UpdateStatus
@@ -172,6 +173,19 @@ internal fun SettingsScreen(
                 if (uiState.customTreeUri != null) {
                     OutlinedButton(onClick = { viewModel.setCustomTree(null) }) { Text("恢复默认") }
                 }
+            }
+        }
+        item { HorizontalDivider() }
+        item { Text("Folder Management", style = MaterialTheme.typography.titleMedium) }
+        items(FolderManagementMode.entries) { mode ->
+            Row(
+                Modifier.fillMaxWidth().selectable(uiState.folderManagement == mode) {
+                    viewModel.setFolderManagement(mode)
+                },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = uiState.folderManagement == mode, onClick = null)
+                Text(mode.label)
             }
         }
         item { HorizontalDivider() }

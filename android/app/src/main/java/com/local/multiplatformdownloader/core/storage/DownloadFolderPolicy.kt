@@ -31,3 +31,23 @@ internal fun orderedDownloadFolders(entries: Iterable<DownloadFolderEntry>): Lis
     entries.filter { validDownloadFolderPath(it.relativePath) }
         .distinctBy { it.relativePath }
         .sortedWith(compareBy<DownloadFolderEntry> { it.relativePath.lowercase(Locale.ROOT) }.thenBy { it.relativePath })
+
+
+// 用戶揀定嘅路徑連同根目錄一齊記錄，避免切換根目錄後誤用舊選擇。
+internal data class OtherFolderSelection(
+    val rootKey: String,
+    val relativePath: String,
+    val createNew: Boolean = false,
+)
+
+// 新資料夾只接受單一名稱，唔容許利用名稱跳去其他路徑或建立額外層級。
+internal fun validNewDownloadFolderName(name: String): Boolean =
+    validDownloadFolderPath(name) && name == name.trim() && '/' !in name &&
+        name.length <= 120 && name.toByteArray(Charsets.UTF_8).size <= 255 &&
+        !name.endsWith('.') && name.none { it.isISOControl() || it in "<>:\"|?*" }
+
+// 每次確認都檢查根目錄同選擇是否仍然相符。
+internal fun validOtherFolderSelection(selection: OtherFolderSelection, rootKey: String): Boolean =
+    selection.rootKey == rootKey && if (selection.createNew) {
+        validNewDownloadFolderName(selection.relativePath)
+    } else validDownloadFolderPath(selection.relativePath)

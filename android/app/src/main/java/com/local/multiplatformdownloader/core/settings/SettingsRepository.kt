@@ -18,6 +18,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 
+// 舊版未有設定值時，沿用自動整理模式。
+enum class FolderManagementMode(val label: String) {
+    AUTOMATIC("Automatic"),
+    MANUAL("Manual");
+
+    companion object {
+        fun fromPersisted(value: String?): FolderManagementMode =
+            entries.firstOrNull { it.name == value } ?: AUTOMATIC
+    }
+}
+
 data class AppSettings(
     val defaultMode: DownloadMode = DownloadMode.MERGE_KEEP,
     val preferH264: Boolean = false,
@@ -26,6 +37,7 @@ data class AppSettings(
     val batchDownloadSettings: BatchDownloadSettings = BatchDownloadSettings(),
     val platformRiskUntil: Map<SourcePlatform, Long> = emptyMap(),
     val platformRiskCooldownMinutes: Map<SourcePlatform, Int> = defaultPlatformRiskCooldownMinutes(),
+    val folderManagement: FolderManagementMode = FolderManagementMode.AUTOMATIC,
 )
 
 @Singleton
@@ -44,6 +56,7 @@ class SettingsRepository @Inject constructor(
                 ),
                 preferH264 = preferences[PREFER_H264] ?: false,
                 customTreeUri = preferences[CUSTOM_TREE_URI]?.takeIf(String::isNotBlank),
+                folderManagement = FolderManagementMode.fromPersisted(preferences[FOLDER_MANAGEMENT]),
                 lastUpdateCheckEpochDay = preferences[LAST_UPDATE_CHECK_EPOCH_DAY] ?: Long.MIN_VALUE,
                 batchDownloadSettings = BatchDownloadSettings.fromJson(
                     preferences[BATCH_DOWNLOAD_SETTINGS] ?: "{}",
@@ -65,6 +78,10 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setPreferH264(value: Boolean) {
         dataStore.edit { it[PREFER_H264] = value }
+    }
+
+    suspend fun setFolderManagement(mode: FolderManagementMode) {
+        dataStore.edit { it[FOLDER_MANAGEMENT] = mode.name }
     }
 
     suspend fun setCustomTree(uri: String?) {
@@ -119,6 +136,7 @@ class SettingsRepository @Inject constructor(
         val DEFAULT_MODE = stringPreferencesKey("default_mode")
         val PREFER_H264 = booleanPreferencesKey("prefer_h264")
         val CUSTOM_TREE_URI = stringPreferencesKey("custom_tree_uri")
+        val FOLDER_MANAGEMENT = stringPreferencesKey("folder_management")
         val LAST_UPDATE_CHECK_EPOCH_DAY = longPreferencesKey("last_update_check_epoch_day")
         val BATCH_DOWNLOAD_SETTINGS = stringPreferencesKey("batch_download_settings")
         val PLATFORM_RISK_UNTIL = stringPreferencesKey("platform_risk_until")
