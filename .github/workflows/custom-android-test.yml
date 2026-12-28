@@ -1,9 +1,9 @@
-name: Custom Android V1.1 validation
+name: Custom Android V1.1 validation and signed test APK
 
 on:
   push:
     branches: [custom-v1.1]
-    # V1.1 開發期間只進行測試及編譯，唔簽名亦唔正式發布。
+    # V1.1 只做驗證及產生簽名測試包；絕對唔建立正式 Release。
     paths:
       - '.github/workflows/custom-android-test.yml'
       - 'android/**'
@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       version: ${{ steps.version.outputs.version }}
+      version_code: ${{ steps.version.outputs.version_code }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,7 +42,11 @@ jobs:
         run: |
           version=$(sed -nE 's/^[[:space:]]*versionName = "([0-9]+\.[0-9]+\.[0-9]+)"[[:space:]]*$/\1/p' android/app/build.gradle.kts)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          code=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)[[:space:]]*$/\1/p' android/app/build.gradle.kts)
+          [[ "$code" =~ ^[0-9]+$ ]]
+          [[ "$version" == "1.1.0" && "$code" -gt 50 ]]
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "version_code=$code" >> "$GITHUB_OUTPUT"
       - name: Verify Android SDK 35
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
@@ -51,9 +56,9 @@ jobs:
           fi
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
       # 先做全部測試，再建立未簽名正式 APK；暫時唔開啟程式碼縮減，以維持已測試行為。
-      - name: Run tests and compile unsigned release
+      - name: Run unit tests, compile device tests and build unsigned release
         working-directory: android
-        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease -PreleaseMinifyEnabled=false
+        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:assembleRelease -PreleaseMinifyEnabled=false
       - name: Upload unsigned validation build
         uses: actions/upload-artifact@v4
         with:
@@ -70,3 +75,95 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  sign-test:
+    needs: build
+    if: github.ref == 'refs/heads/custom-v1.1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Verify latest branch commit and signing configuration
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/custom-v1.1" --jq .object.sha)
+          [[ "$head" == "$GITHUB_SHA" ]] || { echo "::error::Workflow commit is no longer the latest development commit."; exit 1; }
+          [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" ]] || { echo "::error::Existing release signing secrets are required; no temporary key will be used."; exit 1; }
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-release-build
+          path: unsigned
+      # 下載已發布嘅 1.0.2 作證書及識別碼對照；唔會改動舊 Release。
+      - name: Download and verify V1.0.2 reference APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p reference
+          gh release download v1.0.2 --repo "$GITHUB_REPOSITORY" --pattern 'MultiPlatformDownloaderCustom-1.0.2-arm64.apk' --dir reference
+          (cd reference && printf '%s  %s\n' '8323d837635488a654594ef9940c4c46352caee7d796f3f28791b5b5ad1cbb0f' 'MultiPlatformDownloaderCustom-1.0.2-arm64.apk' | sha256sum -c -)
+      - name: Sign test APK using the existing release key and verify upgrade compatibility
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VERSION: ${{ needs.build.outputs.version }}
+          VERSION_CODE: ${{ needs.build.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          tools="$sdk/build-tools/35.0.0"
+          if [ ! -x "$tools/apksigner" ] || [ ! -x "$tools/aapt" ]; then
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          fi
+          # 金鑰只喺臨時 runner 內解碼；唔加入 artifact、Git 或 log。
+          keydir=$(mktemp -d)
+          trap 'rm -rf "$keydir"' EXIT
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keydir/release.p12"
+          mkdir -p signed-test
+          apk="signed-test/MultiPlatformDownloaderCustom-$VERSION-arm64.apk"
+          old="reference/MultiPlatformDownloaderCustom-1.0.2-arm64.apk"
+          "$tools/zipalign" -P 16 -f 4 unsigned/app-release-unsigned.apk "$keydir/aligned.apk"
+          "$tools/apksigner" sign --ks "$keydir/release.p12" --ks-type PKCS12 --ks-key-alias custom-release --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD --out "$apk" "$keydir/aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs "$old" > "$keydir/old-certs.txt"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$keydir/new-certs.txt"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          # 比對實際舊版同新版嘅完整簽名證書集合，而唔係只依賴 secret 名稱。
+          awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print $NF }' "$keydir/old-certs.txt" | sort -u > "$keydir/old-digests.txt"
+          awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print $NF }' "$keydir/new-certs.txt" | sort -u > "$keydir/new-digests.txt"
+          test -s "$keydir/old-digests.txt"
+          test -s "$keydir/new-digests.txt"
+          cmp "$keydir/old-digests.txt" "$keydir/new-digests.txt"
+          cp "$keydir/new-digests.txt" signed-test/certificate-sha256.txt
+          old_badging=$("$tools/aapt" dump badging "$old")
+          badging=$("$tools/aapt" dump badging "$apk")
+          old_package=$(printf '%s\n' "$old_badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+          new_package=$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+          old_code=$(printf '%s\n' "$old_badging" | sed -n "s/^package:.* versionCode='\([0-9]*\)'.*/\1/p")
+          new_code=$(printf '%s\n' "$badging" | sed -n "s/^package:.* versionCode='\([0-9]*\)'.*/\1/p")
+          new_version=$(printf '%s\n' "$badging" | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
+          [[ "$old_package" == 'com.harrykeiichi.multiplatformdownloader.custom' && "$new_package" == "$old_package" ]]
+          [[ "$old_code" == "50" && "$new_code" == "$VERSION_CODE" && "$new_code" -gt "$old_code" ]]
+          [[ "$new_version" == "$VERSION" ]]
+          printf '%s\n' "Application ID: $new_package" "Version: $new_version" "Version code: $new_code (previous: $old_code)" "V1.0.2 signing certificate: MATCH" "Pixel hands-on validation: PENDING" > signed-test/upgrade-verification.txt
+          (cd signed-test && sha256sum "MultiPlatformDownloaderCustom-$VERSION-arm64.apk" > "MultiPlatformDownloaderCustom-$VERSION-arm64.apk.sha256")
+      # 只上傳同一工作流程嘅測試 artifact；未獲 Pixel 實機確認之前冇 Release 或 tag。
+      - name: Upload verified signed test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MultiPlatformDownloaderCustom-${{ needs.build.outputs.version }}-arm64-signed-test
+          path: |
+            signed-test/*.apk
+            signed-test/*.sha256
+            signed-test/certificate-sha256.txt
+            signed-test/upgrade-verification.txt
+          if-no-files-found: error
+          retention-days: 30

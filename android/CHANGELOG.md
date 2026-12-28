@@ -4,7 +4,32 @@
 
 ## [Unreleased]
 
-暫無已確認嘅下一版功能。
+暫無下一版功能。
+
+## [1.1.0] — 測試候選版（未正式發布）
+
+### Added
+
+- Settings 新增 **Folder Management**：Automatic（預設）／Manual。原有選擇下載根目錄功能不變。
+- 解析作品後提供 **Organize by Author**：已知作者預設選取，新作者預設取消；取消選取只影響本次下載，唔會取消收藏。
+- Manual 可選 Original Author Folder 或 Other Folder；其他資料夾支援遞迴掃描、搜尋、Refresh、選擇已存在目錄或建立新目錄。同一作者可按完整平台 ID 及下載根目錄記住多個目的地。
+- 本地下載頁新增 **Download History** 同 **Local Files**。Local Files 直接掃描授權目錄，顯示實際資料夾及檔名，Refresh 反映由 PC 加入、搬移或刪除嘅檔案，唔建立虛構下載任務。
+
+### Changed
+
+- 作者共用媒體目錄以作品發佈時間命名（如缺少則使用下載時間），遇到同名檔案分配新名稱；刪除任務唔會清理共用資料夾。
+- 舊作品、文件和 Bilibili 多分 P 保留兼容結構；文件及多分 P 不提供 Other Folder。
+- 版本編號升至 51；App 識別碼、原有下載根目錄及簽名金鑰保持不變。
+
+### Testing
+
+- Stage 1–5 嘅 GitHub Actions 自動測試及編譯已通過。
+- Stage 6 工作流程會再次執行單元測試、編譯裝置測試、產生簽名測試 APK，並核對 V1.0.2 正式 APK 嘅實際簽名證書及 App 識別碼。
+- Pixel 實機覆蓋升級及完整驗收未完成；確認前只提供 GitHub Actions 測試 artifact，唔建立正式 Release。
+
+### Known Issues
+
+- 未授予所有檔案存取、或 SAF 供應商只提供部分資料時，Local Files／Other Folder 清單會標明部分存取，可能未顯示空目錄、未索引或無權讀取嘅檔案。
 
 ## [1.0.2] — 2026-12-26
 
