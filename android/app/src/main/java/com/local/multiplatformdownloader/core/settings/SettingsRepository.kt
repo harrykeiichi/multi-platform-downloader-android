@@ -101,7 +101,21 @@ class SettingsRepository @Inject constructor(
         }
     }
 
+    // 同一作者可以記住多個目的地，記錄獨立於下載歷史。
+    internal suspend fun authorFolderBindings(): List<AuthorFolderBinding> =
+        parseAuthorFolderBindings(dataStore.data.first()[AUTHOR_FOLDER_BINDINGS] ?: "[]")
+
+    internal suspend fun rememberAuthorFolder(binding: AuthorFolderBinding) {
+        require(binding.rootKey.isNotBlank() && binding.authorKey.isNotBlank())
+        require(com.local.multiplatformdownloader.core.storage.validDownloadFolderPath(binding.relativePath))
+        dataStore.edit { preferences ->
+            val previous = parseAuthorFolderBindings(preferences[AUTHOR_FOLDER_BINDINGS] ?: "[]")
+            preferences[AUTHOR_FOLDER_BINDINGS] = encodeAuthorFolderBindings(previous + binding)
+        }
+    }
+
     companion object {
+        val AUTHOR_FOLDER_BINDINGS = stringPreferencesKey("author_folder_bindings")
         val DEFAULT_MODE = stringPreferencesKey("default_mode")
         val PREFER_H264 = booleanPreferencesKey("prefer_h264")
         val CUSTOM_TREE_URI = stringPreferencesKey("custom_tree_uri")

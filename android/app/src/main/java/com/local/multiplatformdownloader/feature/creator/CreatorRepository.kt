@@ -15,7 +15,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class CreatorBatchSummary(
     val batchId: String,
@@ -56,6 +59,8 @@ class CreatorLibraryRepository @Inject internal constructor(
     private val batchDao: DownloadBatchDao,
     private val taskRepository: DownloadTaskRepository,
 ) {
+    private val directoryMutex = Mutex()
+
     fun observeCreators(): Flow<List<CreatorProfile>> = creatorDao.observeAll().map { entities ->
         entities.map(CreatorEntity::toProfile)
     }
@@ -266,8 +271,19 @@ class CreatorLibraryRepository @Inject internal constructor(
         return entities.map { it.withTasks(byContent[it.workKey].orEmpty()) }
     }
 
+    // 以完整作者 key 保留既有目錄，唔會因為作者改名而重新建立路徑。
+    internal suspend fun proposedDirectory(profile: CreatorProfile): String {
+        val existing = creatorDao.observeAll().first().map(CreatorEntity::toProfile)
+        return resolveCreatorDirectoryName(profile, existing)
+    }
+
+    private suspend fun persistProfile(profile: CreatorProfile) = directoryMutex.withLock {
+        val name = proposedDirectory(profile)
+        creatorDao.upsert(profile.copy(directoryName = name).toEntity())
+    }
+
     suspend fun upsert(profile: CreatorProfile) {
-        creatorDao.upsert(profile.withStableDirectory().toEntity())
+        persistProfile(profile)
     }
 
     suspend fun upsertFromParse(
@@ -299,7 +315,7 @@ class CreatorLibraryRepository @Inject internal constructor(
                 refreshedAt = previous?.refreshedAt ?: 0L,
                 refreshError = previous?.refreshError.orEmpty(),
             )
-        creatorDao.upsert(profile.withStableDirectory().toEntity())
+        persistProfile(profile)
         if (result.ok && result.contentId.isNotBlank()) {
             val workKey = creatorWorkKey(result.platform, bilibiliWorkId(result.platform, result.contentId))
             val indexedWork = workDao.listByKeys(listOf(workKey)).firstOrNull()
@@ -331,14 +347,14 @@ class CreatorLibraryRepository @Inject internal constructor(
 
     suspend fun savePage(page: CreatorPage) {
         val previous = creatorDao.get(page.profile.key)?.toProfile()
-        creatorDao.upsert(
+        persistProfile(
             page.profile.copy(
                 directoryName = previous?.directoryName.orEmpty()
                     .ifBlank { page.profile.directoryName },
                 followed = previous?.followed ?: page.profile.followed,
                 archived = previous?.archived ?: page.profile.archived,
                 addedAt = previous?.addedAt ?: page.profile.addedAt,
-            ).withStableDirectory().toEntity(),
+            ),
         )
         val seen = page.works.map(CreatorWork::key)
         if (seen.isEmpty()) {
@@ -417,11 +433,6 @@ class CreatorLibraryRepository @Inject internal constructor(
     }
 }
 
-private fun CreatorProfile.withStableDirectory(): CreatorProfile = if (directoryName.isNotBlank()) {
-    this
-} else {
-    copy(directoryName = creatorDirectoryName(this))
-}
 
 private fun CreatorWorkEntity.withTasks(records: List<TaskRecord>): CreatorWork {
     val taskPublishedAt = records.firstNotNullOfOrNull { task ->
