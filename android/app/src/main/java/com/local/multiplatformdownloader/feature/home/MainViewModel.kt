@@ -27,6 +27,8 @@ import com.local.multiplatformdownloader.core.model.WebPageSnapshot
 import com.local.multiplatformdownloader.core.model.extractSupportedSource
 import com.local.multiplatformdownloader.core.model.taskFolderName
 import com.local.multiplatformdownloader.core.storage.StorageInspector
+import com.local.multiplatformdownloader.core.storage.LocalFilesScanner
+import com.local.multiplatformdownloader.core.storage.LocalFilesIndex
 import com.local.multiplatformdownloader.core.update.UpdateLaunchRequest
 import com.local.multiplatformdownloader.core.update.UpdateRepository
 import com.local.multiplatformdownloader.feature.creator.CreatorLibraryRepository
@@ -90,6 +92,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -162,6 +165,7 @@ class MainViewModel @Inject internal constructor(
     private val updateRepository: UpdateRepository,
     private val creatorRepository: CreatorLibraryRepository,
     private val authorFolderCatalog: AuthorFolderCatalog,
+    private val localFilesScanner: LocalFilesScanner,
     private val zhihuQuestionArchiveCoordinator: ZhihuQuestionArchiveCoordinator,
     private val zhihuQuestionRepository: ZhihuQuestionRepository,
     trackDownloadProgressRegistry: TrackDownloadProgressRegistry,
@@ -1055,6 +1059,13 @@ class MainViewModel @Inject internal constructor(
         tasksVisible = false
         taskInteractionCoordinator.stopAndRelease()
     }
+
+    // 手動 Refresh 等候之前嘅背景檢查完成，唔會因另一個 refresh 正進行而直接跳過。
+    internal suspend fun refreshDownloadHistory() = withContext(Dispatchers.IO) {
+        refreshMutex.withLock { fileStateRefresher.refresh(store.listAll()) }
+    }
+
+    internal suspend fun scanLocalFiles(root: String?): LocalFilesIndex = localFilesScanner.scan(root)
 
     fun refreshTasks() {
         viewModelScope.launch(Dispatchers.IO) {

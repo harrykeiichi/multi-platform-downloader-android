@@ -15,6 +15,7 @@ import com.local.multiplatformdownloader.feature.home.MainUiState
 import com.local.multiplatformdownloader.feature.home.MainViewModel
 import com.local.multiplatformdownloader.feature.home.WebEnvironment
 import com.local.multiplatformdownloader.feature.tasks.TasksScreen
+import com.local.multiplatformdownloader.feature.tasks.LocalFilesScreen
 import com.local.multiplatformdownloader.feature.tasks.PlatformFilterBar
 import com.local.multiplatformdownloader.feature.tasks.TrackDownloadProgressBars
 import com.local.multiplatformdownloader.feature.tasks.isTaskRedownloadEligible
@@ -81,6 +82,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -96,6 +98,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -138,19 +142,58 @@ internal fun LocalDownloadsScreen(
         viewModel.onTasksVisible()
         onDispose(viewModel::onTasksHidden)
     }
+    val refreshScope = rememberCoroutineScope()
+    var historyRefreshing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         if (creator == null) {
-            PrimaryTabRow(selectedTabIndex = selectedSection) {
+            // 原有歷史分類保留；Local Files 唔讀取或合併下載紀錄，而係實際掃描儲存位置。
+            PrimaryTabRow(selectedTabIndex = if (selectedSection == 2) 1 else 0) {
                 Tab(
-                    selected = selectedSection == 0,
-                    onClick = { onSelectedSection(0) },
-                    text = { Text("独立作品") },
+                    selected = selectedSection != 2,
+                    onClick = { if (selectedSection == 2) onSelectedSection(0) },
+                    text = { Text("Download History") },
                 )
                 Tab(
-                    selected = selectedSection == 1,
-                    onClick = { onSelectedSection(1) },
-                    text = { Text("作者") },
+                    selected = selectedSection == 2,
+                    onClick = { onSelectedSection(2) },
+                    text = { Text("Local Files") },
                 )
+            }
+            if (selectedSection != 2) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = selectedSection == 0,
+                        onClick = { onSelectedSection(0) },
+                        label = { Text("Independent") },
+                    )
+                    FilterChip(
+                        selected = selectedSection == 1,
+                        onClick = { onSelectedSection(1) },
+                        label = { Text("Authors") },
+                    )
+                    Spacer(Modifier.weight(1f))
+                    TextButton(
+                        onClick = {
+                            historyRefreshing = true
+                            refreshScope.launch {
+                                try {
+                                    viewModel.refreshDownloadHistory()
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    viewModel.showMessage("Could not refresh download history.")
+                                } finally {
+                                    historyRefreshing = false
+                                }
+                            }
+                        },
+                        enabled = !historyRefreshing,
+                    ) { Text(if (historyRefreshing) "Refreshing..." else "Refresh") }
+                }
             }
         }
         when {
@@ -161,6 +204,13 @@ internal fun LocalDownloadsScreen(
                 onManageTask,
                 onOpenLocalTask,
                 requestAllFilesAccess,
+            )
+            selectedSection == 2 -> LocalFilesScreen(
+                customTreeUri = uiState.customTreeUri,
+                settingsLoaded = uiState.settingsLoaded,
+                viewModel = viewModel,
+                requestAllFilesAccess = requestAllFilesAccess,
+                chooseFolder = chooseFolder,
             )
             selectedSection == 0 -> TasksScreen(
                 tasks = localIndependentTasks,
