@@ -361,7 +361,7 @@ internal fun TaskFileManagerScreen(
 }
 
 @Composable
-private fun ManagedFileActionBar(
+internal fun ManagedFileActionBar(
     operationInProgress: Boolean,
     renameEnabled: Boolean,
     onShare: () -> Unit,
@@ -369,13 +369,15 @@ private fun ManagedFileActionBar(
     onCopy: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
+    english: Boolean = false,
+    writeEnabled: Boolean = true,
 ) {
     BottomAppBar {
-        ManagedFileAction("分享", Icons.Default.Share, !operationInProgress, onShare)
-        ManagedFileAction("重命名", Icons.Default.DriveFileRenameOutline, renameEnabled && !operationInProgress, onRename)
-        ManagedFileAction("复制", Icons.Default.ContentCopy, !operationInProgress, onCopy)
-        ManagedFileAction("移动", Icons.AutoMirrored.Filled.DriveFileMove, !operationInProgress, onMove)
-        ManagedFileAction("删除", Icons.Default.Delete, !operationInProgress, onDelete)
+        ManagedFileAction(if (english) "Share" else "分享", Icons.Default.Share, !operationInProgress, onShare)
+        ManagedFileAction(if (english) "Rename" else "重命名", Icons.Default.DriveFileRenameOutline, renameEnabled && writeEnabled && !operationInProgress, onRename)
+        ManagedFileAction(if (english) "Copy" else "复制", Icons.Default.ContentCopy, writeEnabled && !operationInProgress, onCopy)
+        ManagedFileAction(if (english) "Move" else "移动", Icons.AutoMirrored.Filled.DriveFileMove, writeEnabled && !operationInProgress, onMove)
+        ManagedFileAction(if (english) "Delete" else "删除", Icons.Default.Delete, writeEnabled && !operationInProgress, onDelete)
     }
 }
 
@@ -408,7 +410,7 @@ private fun androidx.compose.foundation.layout.RowScope.ManagedFileAction(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ManagedFileRow(
+internal fun ManagedFileRow(
     item: ManagedFileItem,
     imageLoader: ImageLoader,
     selected: Boolean,
@@ -416,6 +418,7 @@ private fun ManagedFileRow(
     enabled: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    english: Boolean = false,
 ) {
     ListItem(
         modifier = Modifier
@@ -423,15 +426,15 @@ private fun ManagedFileRow(
             .alpha(if (item.available) 1f else 0.5f)
             .combinedClickable(
                 enabled = enabled,
-                onClickLabel = if (selectionMode) "切换选择" else "打开文件",
-                onLongClickLabel = "选择文件",
+                onClickLabel = if (english) { if (selectionMode) "Toggle selection" else "Open file" } else if (selectionMode) "切换选择" else "打开文件",
+                onLongClickLabel = if (english) "Select file" else "选择文件",
                 onClick = onClick,
                 onLongClick = onLongClick,
             ),
         leadingContent = { ManagedFileThumbnail(item, imageLoader) },
         headlineContent = {
             Text(
-                item.output.displayName.ifBlank { "未命名文件" },
+                item.output.displayName.ifBlank { if (english) "Unnamed file" else "未命名文件" },
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -440,7 +443,7 @@ private fun ManagedFileRow(
             val mime = mediaMimeType(item.output.displayName, item.output.mimeType)
             Text(
                 if (item.available) {
-                    "${mediaCategoryLabel(mediaCategory(mime))} · ${formatByteSize(item.output.sizeBytes)}"
+                    "${if (english) mediaCategory(mime).replaceFirstChar { it.uppercase() } else mediaCategoryLabel(mediaCategory(mime))} · ${formatByteSize(item.output.sizeBytes)}"
                 } else {
                     "文件已删除"
                 },
@@ -512,11 +515,12 @@ private fun ManagedFileTypeIcon(category: String) {
 }
 
 @Composable
-private fun RenameFileDialog(
+internal fun RenameFileDialog(
     target: ManagedFileItem,
     warnAboutDocumentLink: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
+    english: Boolean = false,
 ) {
     val currentName = target.output.displayName
     val extension = currentName.substringAfterLast('.', "")
@@ -526,27 +530,27 @@ private fun RenameFileDialog(
     var value by remember(target.output.uri) { mutableStateOf(initialBase) }
     val renamed = renamedDisplayName(currentName, value)
     val error = when {
-        value.isBlank() -> "文件名不能为空"
-        renamed == null -> "文件名不能包含 / 或反斜杠"
-        renamed == currentName -> "请输入不同的文件名"
+        value.isBlank() -> if (english) "Enter a file name" else "文件名不能为空"
+        renamed == null -> if (english) "Invalid file name" else "文件名不能包含 / 或反斜杠"
+        renamed == currentName -> if (english) "Enter a different name" else "请输入不同的文件名"
         else -> null
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("重命名文件") },
+        title = { Text(if (english) "Rename file" else "重命名文件") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = value,
                     onValueChange = { value = it },
                     singleLine = true,
-                    label = { Text("文件名") },
+                    label = { Text(if (english) "File name" else "文件名") },
                     suffix = extension.takeIf(String::isNotBlank)?.let { suffix ->
                         { Text(".$suffix") }
                     },
                     isError = error != null,
                     supportingText = {
-                        Text(error ?: "扩展名将保持不变")
+                        Text(error ?: (if (english) "The file extension will stay the same" else "扩展名将保持不变"))
                     },
                 )
                 if (warnAboutDocumentLink) {
@@ -559,9 +563,9 @@ private fun RenameFileDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(value) }, enabled = error == null) { Text("保存") }
+            Button(onClick = { onConfirm(value) }, enabled = error == null) { Text(if (english) "Save" else "保存") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(if (english) "Cancel" else "取消") } },
     )
 }
 
@@ -573,3 +577,4 @@ private fun TaskOutput.isLinkedDocumentMedia(): Boolean = relativePath.startsWit
 
 private fun TaskOutput.isMarkdownDocument(): Boolean =
     mediaMimeType(displayName, mimeType) == "text/markdown"
+

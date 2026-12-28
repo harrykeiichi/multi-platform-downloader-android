@@ -40,7 +40,7 @@ internal class LocalFilesScanner @Inject constructor(
         }
     }
 
-    private data class TreeChild(val uri: Uri, val name: String, val directory: Boolean)
+    private data class TreeChild(val uri: Uri, val name: String, val directory: Boolean, val size: Long, val modified: Long)
     private data class TreeChildren(val children: List<TreeChild>, val partial: Boolean)
 
     // 直接查詢 SAF 子項目，分辨讀取失敗、供應商仍讀取緊同真正空目錄。
@@ -56,6 +56,8 @@ internal class LocalFilesScanner @Inject constructor(
                     DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                     DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                     DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    DocumentsContract.Document.COLUMN_SIZE,
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED,
                 ),
                 null, null, null,
             )?.use { cursor ->
@@ -73,6 +75,7 @@ internal class LocalFilesScanner @Inject constructor(
                         DocumentsContract.buildDocumentUriUsingTree(directory, id),
                         name,
                         cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR,
+                        cursor.getLong(3).coerceAtLeast(0L), cursor.getLong(4).coerceAtLeast(0L),
                     )
                 }
                 TreeChildren(children, partial)
@@ -105,7 +108,7 @@ internal class LocalFilesScanner @Inject constructor(
                 partial = true
                 continue
             }
-            builder.addFolder(relative)
+            builder.addFolder(relative, directory.toString())
             partial = partial || listing.partial
             val folderNames = listing.children.filter { it.directory }.groupingBy { it.name }.eachCount()
             for (child in listing.children) {
@@ -119,7 +122,7 @@ internal class LocalFilesScanner @Inject constructor(
                     builder.addFolder(path)
                     queue.add(child.uri to path)
                 } else if (visibleLocalFileName(child.name)) {
-                    builder.addFile(relative, LocalFileEntry(child.uri.toString(), child.name))
+                    builder.addFile(relative, LocalFileEntry(child.uri.toString(), child.name, child.uri.toString(), child.size, child.modified))
                 }
             }
         }
@@ -136,6 +139,8 @@ internal class LocalFilesScanner @Inject constructor(
             BaseColumns._ID,
             MediaStore.MediaColumns.DISPLAY_NAME,
             MediaStore.MediaColumns.RELATIVE_PATH,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.DATE_MODIFIED,
         )
         val selection = buildString {
             append("${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.IS_PENDING}=0")
@@ -168,7 +173,7 @@ internal class LocalFilesScanner @Inject constructor(
                             if (!readable) continue
                             // 同一檔案可能同時存在於 Downloads 同 Images/Videos 索引，以完整路徑去重。
                             val id = listOf(folder, name).filter(String::isNotEmpty).joinToString("/")
-                            builder.addFile(folder, LocalFileEntry(id, name))
+                            builder.addFile(folder, LocalFileEntry(id, name, uri.toString(), cursor.getLong(3).coerceAtLeast(0L), cursor.getLong(4).coerceAtLeast(0L) * 1000))
                         }
                         true
                     } ?: false
@@ -182,3 +187,4 @@ internal class LocalFilesScanner @Inject constructor(
         return builder.snapshot(if (readableCollections == 0) FolderScanAccess.UNAVAILABLE else FolderScanAccess.PARTIAL)
     }
 }
+

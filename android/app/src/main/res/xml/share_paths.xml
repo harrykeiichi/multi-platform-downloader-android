@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-path
+        name="local_downloads"
+        path="Download/MultiPlatformDownloaderCustom/" />
     <cache-path
         name="share_cache"
         path="share/" />
@@ -7,3 +10,4 @@
         name="update_cache"
         path="updates/" />
 </paths>
+

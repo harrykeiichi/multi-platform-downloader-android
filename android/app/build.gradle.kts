@@ -20,7 +20,7 @@ android {
         applicationId = "com.harrykeiichi.multiplatformdownloader.custom"
         minSdk = 29
         targetSdk = 34
-        versionCode = 51
+        versionCode = 52
         versionName = "1.1.0"
 
         ndk {
@@ -122,3 +122,4 @@ dependencies {
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
+

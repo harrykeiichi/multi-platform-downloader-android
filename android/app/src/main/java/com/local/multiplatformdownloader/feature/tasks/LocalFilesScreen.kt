@@ -1,43 +1,25 @@
 package com.local.multiplatformdownloader.feature.tasks
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import coil.ImageLoader
+import coil.decode.VideoFrameDecoder
 import com.local.multiplatformdownloader.core.compat.ProductIdentity
-import com.local.multiplatformdownloader.core.storage.FolderScanAccess
-import com.local.multiplatformdownloader.core.storage.LocalFilesIndex
-import com.local.multiplatformdownloader.core.storage.StorageInspector
-import com.local.multiplatformdownloader.core.storage.downloadFolderRootKey
+import com.local.multiplatformdownloader.core.storage.*
 import com.local.multiplatformdownloader.feature.home.MainViewModel
+import com.local.multiplatformdownloader.feature.storage.FolderBrowserHeader
+import com.local.multiplatformdownloader.feature.storage.FolderBrowserRow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun LocalFilesScreen(
@@ -47,79 +29,114 @@ internal fun LocalFilesScreen(
     requestAllFilesAccess: () -> Unit,
     chooseFolder: () -> Unit,
 ) {
+    val context = LocalContext.current
     val rootKey = downloadFolderRootKey(customTreeUri)
+    val rootLabel = if (customTreeUri == null) ProductIdentity.DEFAULT_DOWNLOAD_DIRECTORY else "Download root"
     var snapshot by remember(rootKey) { mutableStateOf<LocalFilesIndex?>(null) }
     var loading by remember(rootKey) { mutableStateOf(true) }
     var refresh by remember(rootKey) { mutableStateOf(0) }
-    var selectedFolder by remember(rootKey) { mutableStateOf<String?>(null) }
-    var folderRemoved by remember(rootKey) { mutableStateOf(false) }
+    var path by rememberSaveable(rootKey) { mutableStateOf("") }
+    var query by rememberSaveable(rootKey) { mutableStateOf("") }
+    var selected by remember(rootKey) { mutableStateOf(emptySet<String>()) }
+    var preview by remember(rootKey) { mutableStateOf<ManagedFileItem?>(null) }
+    var rename by remember(rootKey) { mutableStateOf<ManagedFileItem?>(null) }
+    var pending by remember(rootKey) { mutableStateOf<LocalEdit?>(null) }
+    var busy by remember(rootKey) { mutableStateOf(false) }
+    var status by remember(rootKey) { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val operations = remember(context.applicationContext) { LocalFileOperations(context.applicationContext) }
+    val imageLoader = remember(context.applicationContext) {
+        ImageLoader.Builder(context.applicationContext).components { add(VideoFrameDecoder.Factory()) }
+            .crossfade(true).build()
+    }
+    DisposableEffect(imageLoader) { onDispose(imageLoader::shutdown) }
 
-    // 初次進入、根目錄有改動或撳 Refresh，先重新從真實儲存空間建立清單。
-    // 刷新期間唔保留舊結果，避免將已刪除或搬走嘅內容當成仍然存在。
+    // 更新時重讀真實目錄，保留仍然存在嘅瀏覽位置；清除過期選擇。
     LaunchedEffect(rootKey, settingsLoaded, refresh) {
         if (!settingsLoaded) return@LaunchedEffect
         loading = true
-        snapshot = null
-        folderRemoved = false
+        selected = emptySet()
         try {
             val scanned = viewModel.scanLocalFiles(customTreeUri)
             if (scanned.rootKey != rootKey) return@LaunchedEffect
             snapshot = scanned
-            if (selectedFolder != null && scanned.folders.none { it.relativePath == selectedFolder }) {
-                selectedFolder = null
-                folderRemoved = scanned.access != FolderScanAccess.UNAVAILABLE
-            }
+            path = browserExistingPath(scanned.folders.map { it.relativePath }, path)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             snapshot = LocalFilesIndex(rootKey, FolderScanAccess.UNAVAILABLE)
-            selectedFolder = null
+            path = ""
         } finally {
             loading = false
         }
     }
 
     val current = snapshot
-    val selected = current?.folders?.firstOrNull { it.relativePath == selectedFolder }
-    BackHandler(enabled = selectedFolder != null) { selectedFolder = null }
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (selectedFolder != null) {
-                IconButton(onClick = { selectedFolder = null }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to folders")
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    selectedFolder?.ifEmpty { "Download root" } ?: "Folders",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                if (selectedFolder == null) Text(
-                    if (customTreeUri == null) "Download/${ProductIdentity.DEFAULT_DOWNLOAD_DIRECTORY}"
-                    else "Selected download folder",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            TextButton(onClick = { refresh++ }, enabled = settingsLoaded && !loading) {
-                Icon(Icons.Default.Refresh, contentDescription = null)
-                Text("Refresh")
+    val folders = current?.folders.orEmpty()
+    val files = folders.singleOrNull { it.relativePath == path }?.files.orEmpty()
+        .filter { it.asManagedItem() != null }
+    val selectedFiles = files.filter { it.id in selected }
+    val selectionMode = selected.isNotEmpty()
+    val canWrite = localCanWrite(context, customTreeUri) &&
+        folders.singleOrNull { it.relativePath == path }?.directoryUri != null
+    fun navigate(next: String) {
+        path = next
+        query = ""
+        selected = emptySet()
+    }
+    fun up() {
+        when {
+            selectionMode -> selected = emptySet()
+            query.isNotBlank() -> query = ""
+            else -> navigate(browserParent(path))
+        }
+    }
+    BackHandler(enabled = busy || selectionMode || path.isNotBlank() || query.isNotBlank()) {
+        if (!busy) up()
+    }
+    fun perform(action: LocalEdit, base: String = "", target: String = "") {
+        if (busy || loading || !canWrite || selectedFiles.isEmpty()) return
+        val targets = selectedFiles.toList()
+        val sourcePath = path
+        busy = true
+        status = ""
+        scope.launch {
+            try {
+                status = operations.edit(customTreeUri, sourcePath, targets, action, base, target)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                status = "File operation failed. Check access and refresh."
+            } finally {
+                busy = false
+                selected = emptySet()
+                refresh++
             }
         }
+    }
 
+    Column(Modifier.fillMaxSize()) {
+        if (selectionMode) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { selected = emptySet() }, enabled = !busy) { Text("Cancel") }
+                Text("${selected.size} selected", Modifier.weight(1f))
+                TextButton(onClick = {
+                    selected = if (selected.size == files.size) emptySet() else files.map { it.id }.toSet()
+                }, enabled = !busy) { Text(if (selected.size == files.size) "Clear All" else "Select All") }
+            }
+        } else {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                FolderBrowserHeader(path, rootLabel, query, { query = it }, ::up,
+                    { navigate("") }, { status = ""; refresh++ }, enabled = !loading && !busy)
+            }
+        }
+        if (loading || busy || !settingsLoaded) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (status.isNotEmpty()) Text(status, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
         when {
-            loading || !settingsLoaded -> Column(
-                Modifier.fillMaxWidth().padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                CircularProgressIndicator()
+            loading || !settingsLoaded -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text("Scanning folders...")
             }
-            current == null || current.access == FolderScanAccess.UNAVAILABLE -> Column(Modifier.padding(16.dp)) {
+            current == null || current.access == FolderScanAccess.UNAVAILABLE -> Column(Modifier.weight(1f).padding(16.dp)) {
                 Text("Download folder is unavailable. Check access and refresh.")
                 if (customTreeUri == null && !StorageInspector.hasAllFilesAccess()) {
                     TextButton(onClick = requestAllFilesAccess) { Text("Grant all files access") }
@@ -128,66 +145,131 @@ internal fun LocalFilesScreen(
                 }
             }
             else -> {
-                val partial = current.access == FolderScanAccess.PARTIAL
-                if (partial) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                        Text(
-                            "Partial access. Some folders or files cannot be verified and may be missing.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
+                if (current.access == FolderScanAccess.PARTIAL || !canWrite) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        if (current.access == FolderScanAccess.PARTIAL) Text(
+                            "Partial access. Some folders or files may be missing.",
+                            style = MaterialTheme.typography.bodySmall)
+                        if (!canWrite) Text("Read only. Grant write access to manage files.",
+                            style = MaterialTheme.typography.bodySmall)
                         if (customTreeUri == null && !StorageInspector.hasAllFilesAccess()) {
                             TextButton(onClick = requestAllFilesAccess) { Text("Grant all files access") }
+                        } else if (!canWrite && customTreeUri != null) {
+                            TextButton(onClick = chooseFolder) { Text("Choose download folder") }
                         }
                     }
                 }
-                if (folderRemoved) {
-                    Text("The previously selected folder is no longer visible.",
-                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall)
-                }
-                val prefix = if (partial) "Visible: " else ""
-                Text(
-                    if (selected != null) "${prefix}${selected.files.size} files"
-                    else "$prefix${current.folders.size} folders · ${current.fileCount} files",
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                HorizontalDivider()
-                if (selected != null) {
-                    LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-                        items(selected.files, key = { it.id }) { file ->
-                            Text(file.name, Modifier.fillMaxWidth().padding(vertical = 10.dp))
-                            HorizontalDivider()
+                val children = browserFolders(folders.map { it.relativePath }, path, query)
+                // 搜尋只搵資料夾；進入結果後再顯示該層檔案。
+                val visibleFiles = if (query.isBlank()) files else emptyList()
+                Text("${children.size} folders · ${visibleFiles.size} files",
+                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    if (!selectionMode) items(children, key = { "dir:$it" }) { folder ->
+                        val count = folders.singleOrNull { it.relativePath == folder }?.files?.size ?: 0
+                        FolderBrowserRow(folder, query.isNotBlank(), "$count files", enabled = !busy) {
+                            navigate(folder)
                         }
-                        if (selected.files.isEmpty()) item { Text("No files in this folder.") }
                     }
-                } else {
-                    LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-                        items(current.folders, key = { it.relativePath }) { folder ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable {
-                                    selectedFolder = folder.relativePath
-                                    folderRemoved = false
-                                }.padding(vertical = 12.dp, horizontal = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(Icons.Default.Folder, contentDescription = null)
-                                Column(Modifier.weight(1f)) {
-                                    Text(folder.relativePath.ifEmpty { "Download root" })
-                                    Text("${folder.files.size} files in this folder",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                            HorizontalDivider()
-                        }
-                        if (current.folders.isEmpty()) item { Text("No visible folders or files found.") }
+                    items(visibleFiles, key = { "file:${it.id}" }) { file ->
+                        val item = requireNotNull(file.asManagedItem())
+                        ManagedFileRow(item, imageLoader, file.id in selected, selectionMode, !busy,
+                            onClick = {
+                                if (selectionMode) selected = if (file.id in selected) selected - file.id else selected + file.id
+                                else preview = item
+                            },
+                            onLongClick = { selected = selected + file.id },
+                            english = true,
+                        )
+                        HorizontalDivider()
+                    }
+                    if (children.isEmpty() && visibleFiles.isEmpty()) item {
+                        Text(if (query.isBlank()) "This folder is empty." else "No matching folders.",
+                            Modifier.padding(16.dp))
                     }
                 }
             }
         }
+        if (selectionMode) {
+            ManagedFileActionBar(
+                operationInProgress = busy || loading,
+                renameEnabled = selectedFiles.size == 1,
+                onShare = {
+                    if (!shareLocalFiles(context, selectedFiles.mapNotNull { it.asManagedItem() })) {
+                        status = "Could not share selected files. Select compatible file types."
+                    }
+                },
+                onRename = { rename = selectedFiles.singleOrNull()?.asManagedItem() },
+                onCopy = { pending = LocalEdit.COPY },
+                onMove = { pending = LocalEdit.MOVE },
+                onDelete = { pending = LocalEdit.DELETE },
+                english = true,
+                writeEnabled = canWrite,
+            )
+        }
     }
+    preview?.let { item -> LocalFilePreview(item) { preview = null } }
+    rename?.let { item ->
+        RenameFileDialog(item, warnAboutDocumentLink = false, onDismiss = { rename = null },
+            onConfirm = { base -> rename = null; perform(LocalEdit.RENAME, base = base) }, english = true)
+    }
+    when (val action = pending) {
+        LocalEdit.DELETE -> AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text("Delete selected files?") },
+            text = { Text("Permanently delete ${selectedFiles.size} files? Download history is not removed.") },
+            confirmButton = { Button(onClick = { pending = null; perform(LocalEdit.DELETE) }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } },
+        )
+        LocalEdit.COPY, LocalEdit.MOVE -> DestinationFolderDialog(
+            action = action,
+            folders = folders,
+            source = path,
+            rootLabel = rootLabel,
+            onDismiss = { pending = null },
+            onConfirm = { target -> pending = null; perform(action, target = target) },
+        )
+        else -> Unit
+    }
+}
+
+@Composable
+private fun DestinationFolderDialog(
+    action: LocalEdit,
+    folders: List<LocalFolderFiles>,
+    source: String,
+    rootLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var path by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    fun navigate(next: String) { path = next; query = "" }
+    fun up() { if (query.isNotBlank()) query = "" else navigate(browserParent(path)) }
+    val children = browserFolders(folders.map { it.relativePath }, path, query)
+    val valid = folders.singleOrNull { it.relativePath == path }?.directoryUri != null &&
+        !(action == LocalEdit.MOVE && path == source)
+    AlertDialog(
+        onDismissRequest = { if (path.isNotBlank() || query.isNotBlank()) up() else onDismiss() },
+        title = { Text(if (action == LocalEdit.COPY) "Copy to" else "Move to") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FolderBrowserHeader(path, rootLabel, query, { query = it }, ::up, { navigate("") })
+                LazyColumn(Modifier.fillMaxWidth().height(220.dp)) {
+                    items(children, key = { it }) { folder ->
+                        FolderBrowserRow(folder, query.isNotBlank()) { navigate(folder) }
+                    }
+                    if (children.isEmpty()) item { Text(if (query.isBlank()) "No subfolders." else "No matching folders.") }
+                }
+                if (!valid) Text("Choose a writable destination folder.")
+                else Text("Destination: ${path.ifEmpty { rootLabel }}")
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(path) }, enabled = valid) {
+                Text(if (action == LocalEdit.COPY) "Copy Here" else "Move Here")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

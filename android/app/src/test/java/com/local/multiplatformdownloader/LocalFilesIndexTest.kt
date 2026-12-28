@@ -32,6 +32,10 @@ class LocalFilesIndexTest {
         val first = scanLocalDirectory(root, rootKey)
         assertEquals(FolderScanAccess.COMPLETE, first.access)
         assertEquals(2, first.fileCount)
+        assertEquals(old.toURI().toString(), first.folders.first { it.relativePath == "作者/Anna" }.directoryUri)
+        val entry = first.folders.first { it.relativePath == "作者/Anna" }.files.single()
+        assertEquals(original.toURI().toString(), entry.sourceUri)
+        assertEquals(original.length(), entry.sizeBytes)
         assertEquals(setOf("", "Empty", "作者", "作者/Anna"), first.folders.map { it.relativePath }.toSet())
         assertTrue(first.folders.first { it.relativePath == "Empty" }.files.isEmpty())
 
@@ -116,3 +120,4 @@ class LocalFilesIndexTest {
         assertTrue(visibleLocalFileName("clip.mp4"))
     }
 }
+

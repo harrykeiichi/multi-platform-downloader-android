@@ -9,11 +9,15 @@ import kotlinx.coroutines.ensureActive
 internal data class LocalFileEntry(
     val id: String,
     val name: String,
+    val sourceUri: String? = null,
+    val sizeBytes: Long = 0L,
+    val modifiedMillis: Long = 0L,
 )
 
 internal data class LocalFolderFiles(
     val relativePath: String,
     val files: List<LocalFileEntry>,
+    val directoryUri: String? = null,
 )
 
 internal data class LocalFilesIndex(
@@ -28,10 +32,13 @@ internal data class LocalFilesIndex(
 internal class LocalFilesIndexBuilder(private val rootKey: String) {
     private val folders = linkedMapOf<String, MutableMap<String, LocalFileEntry>>()
 
-    fun addFolder(relativePath: String) {
+    private val directoryUris = mutableMapOf<String, String>()
+
+    fun addFolder(relativePath: String, directoryUri: String? = null) {
         if (relativePath.isNotEmpty() && !validDownloadFolderPath(relativePath)) return
         folders.getOrPut("") { linkedMapOf() }
         for (parent in folderAncestors(relativePath)) folders.getOrPut(parent) { linkedMapOf() }
+        if (directoryUri != null) directoryUris[relativePath] = directoryUri
     }
 
     fun addFile(relativePath: String, file: LocalFileEntry) {
@@ -46,7 +53,7 @@ internal class LocalFilesIndexBuilder(private val rootKey: String) {
         val byName = compareBy<LocalFileEntry> { it.name.lowercase(Locale.ROOT) }
             .thenBy { it.name }.thenBy { it.id }
         return LocalFilesIndex(rootKey, access, folders.keys.sortedWith(order).map { path ->
-            LocalFolderFiles(path, folders.getValue(path).values.sortedWith(byName))
+            LocalFolderFiles(path, folders.getValue(path).values.sortedWith(byName), directoryUris[path])
         })
     }
 }
@@ -81,7 +88,7 @@ internal suspend fun scanLocalDirectory(root: File, rootKey: String): LocalFiles
     while (queue.isNotEmpty()) {
         currentCoroutineContext().ensureActive()
         val (directory, relative) = queue.removeFirst()
-        builder.addFolder(relative)
+        builder.addFolder(relative, directory.toURI().toString())
         val children = runCatching { directory.listFiles() }.getOrNull()
         if (children == null) {
             if (relative.isEmpty()) return LocalFilesIndex(rootKey, FolderScanAccess.UNAVAILABLE)
@@ -110,10 +117,11 @@ internal suspend fun scanLocalDirectory(root: File, rootKey: String): LocalFiles
                 builder.addFolder(path)
                 if (child.canRead()) queue.add(canonical to path) else partial = true
             } else if (child.isFile && visibleLocalFileName(child.name)) {
-                if (child.canRead()) builder.addFile(relative, LocalFileEntry(canonical.path, child.name))
+                if (child.canRead()) builder.addFile(relative, LocalFileEntry(canonical.path, child.name, canonical.toURI().toString(), child.length(), child.lastModified()))
                 else partial = true
             }
         }
     }
     return builder.snapshot(if (partial) FolderScanAccess.PARTIAL else FolderScanAccess.COMPLETE)
 }
+
