@@ -641,12 +641,17 @@ internal fun creatorWorkFolder(
     work: CreatorWork,
     createdAt: Long,
 ): String {
-    val authorFolder = profile.directoryName.ifBlank { creatorDirectoryName(profile) }
     val date = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(
         Date(work.publishedAt.takeIf { it > 0L } ?: createdAt),
     )
     val workFolder = "${date}_${sanitizeFolderSegment(work.contentId)}"
-    return "作者/${sanitizeFolderSegment(profile.platform.displayName)}/$authorFolder/$workFolder"
+    return "${creatorAuthorFolder(profile)}/$workFolder"
+}
+
+// 共用作者資料夾保留原來平台及作者兩層，唔再附加作品日期資料夾。
+internal fun creatorAuthorFolder(profile: CreatorProfile): String {
+    val authorFolder = profile.directoryName.ifBlank { creatorDirectoryName(profile) }
+    return "作者/${sanitizeFolderSegment(profile.platform.displayName)}/$authorFolder"
 }
 
 internal fun creatorDirectoryName(profile: CreatorProfile): String {

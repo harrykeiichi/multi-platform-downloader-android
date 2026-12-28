@@ -366,6 +366,10 @@ data class TaskSpec(
     val pendingRedownload: PendingRedownload? = null,
     val bilibiliPending: Boolean = false,
     val bilibiliBatchQuality: String = "",
+    // 共用目的地唔屬於單一任務；舊任務預設保留原本獨立資料夾。
+    val sharedDestination: Boolean = false,
+    // 固定儲存日期，重新下載時唔會因為重新解析而改變原有檔名日期。
+    val destinationTimestamp: Long = 0L,
 ) {
     fun toJson(): String = JSONObject().apply {
         put("task_id", taskId)
@@ -388,6 +392,8 @@ data class TaskSpec(
         put("question_child", questionChild)
         put("bilibili_pending", bilibiliPending)
         put("bilibili_batch_quality", bilibiliBatchQuality)
+        put("shared_destination", sharedDestination)
+        put("destination_timestamp", destinationTimestamp)
         zhihuCommentRequest?.let { put("zhihu_comment_request", it.toJson()) }
         pendingRedownload?.let { put("pending_redownload", it.toJson()) }
     }.toString()
@@ -422,6 +428,8 @@ data class TaskSpec(
                 questionChild = root.optBoolean("question_child"),
                 bilibiliPending = root.optBoolean("bilibili_pending"),
                 bilibiliBatchQuality = root.optString("bilibili_batch_quality"),
+                sharedDestination = root.optBoolean("shared_destination"),
+                destinationTimestamp = root.optLong("destination_timestamp").coerceAtLeast(0L),
                 zhihuCommentRequest = root.optJSONObject("zhihu_comment_request")
                     ?.let(ZhihuCommentRequest::fromJson),
                 pendingRedownload = root.optJSONObject("pending_redownload")

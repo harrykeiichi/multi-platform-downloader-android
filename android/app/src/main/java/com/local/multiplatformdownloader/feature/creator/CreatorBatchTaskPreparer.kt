@@ -10,6 +10,8 @@ import com.local.multiplatformdownloader.core.model.ParseResult
 import com.local.multiplatformdownloader.core.model.SourcePlatform
 import com.local.multiplatformdownloader.core.model.StorageMode
 import com.local.multiplatformdownloader.core.model.TaskSpec
+import com.local.multiplatformdownloader.core.model.usesSharedAuthorDestination
+import com.local.multiplatformdownloader.core.model.sharedDestinationTimestamp
 import com.local.multiplatformdownloader.core.model.TaskStatus
 import com.local.multiplatformdownloader.feature.tasks.TaskRedownloadCoordinator
 import com.local.multiplatformdownloader.platform.bilibili.bilibiliPartResult
@@ -49,6 +51,7 @@ internal class CreatorBatchTaskPreparer @Inject constructor(
         val storageMode = if (appSettings.customTreeUri.isNullOrBlank()) {
             StorageMode.DEFAULT
         } else StorageMode.SAF
+        val sharedDestination = usesSharedAuthorDestination(result)
         val spec = TaskSpec(
             taskId = taskId,
             createdAt = createdAt,
@@ -58,8 +61,13 @@ internal class CreatorBatchTaskPreparer @Inject constructor(
             sourceText = sourceUrl,
             storageMode = storageMode,
             storageRoot = appSettings.customTreeUri.orEmpty(),
-            taskFolder = creatorWorkFolder(profile, indexedWork, createdAt),
+            taskFolder = if (sharedDestination) creatorAuthorFolder(profile) else creatorWorkFolder(profile, indexedWork, createdAt),
             authorKey = profile.key,
+            sharedDestination = sharedDestination,
+            destinationTimestamp = if (sharedDestination) sharedDestinationTimestamp(
+                indexedWork.publishedAt.takeIf { it > 0L } ?: result.publishedAt,
+                createdAt,
+            ) else 0L,
             batchId = batchId,
             creatorChild = true,
         )

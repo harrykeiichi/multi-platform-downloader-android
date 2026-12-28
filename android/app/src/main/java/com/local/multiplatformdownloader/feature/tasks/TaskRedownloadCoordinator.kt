@@ -17,7 +17,7 @@ import com.local.multiplatformdownloader.core.model.StorageMode
 import com.local.multiplatformdownloader.core.model.TaskRecord
 import com.local.multiplatformdownloader.core.model.TaskSpec
 import com.local.multiplatformdownloader.core.model.TaskStatus
-import com.local.multiplatformdownloader.core.model.redownloadTaskFolderName
+import com.local.multiplatformdownloader.core.model.redownloadDestinationFolder
 import com.local.multiplatformdownloader.core.storage.StorageInspector
 import com.local.multiplatformdownloader.core.settings.BatchDownloadSettings
 import com.local.multiplatformdownloader.feature.creator.CreatorLibraryRepository
@@ -199,7 +199,7 @@ internal class TaskRedownloadCoordinator @Inject constructor(
                 variantIndex = selectedVariant,
                 storageMode = resolvedStorage.first,
                 storageRoot = resolvedStorage.second,
-                taskFolder = redownloadTaskFolderName(originalSpec.taskFolder, now, task.id),
+                taskFolder = redownloadDestinationFolder(originalSpec, now, task.id),
                 mode = selectedMode,
                 previousOutputs = currentTask.outputs,
                 previousFileState = currentTask.fileState,

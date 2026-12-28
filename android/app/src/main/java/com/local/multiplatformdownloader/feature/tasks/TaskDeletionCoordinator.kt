@@ -185,7 +185,8 @@ class TaskDeletionCoordinator @Inject constructor(
     )
 
     private fun deleteEmptyTaskFolder(spec: TaskSpec?): FolderDeleteResult {
-        if (spec == null || spec.taskFolder.isBlank()) return FolderDeleteResult(true, retained = true)
+        // 共用資料夾只刪除任務已記錄嘅輸出，唔會刪除或掃清作者資料夾。
+        if (spec == null || spec.sharedDestination || spec.taskFolder.isBlank()) return FolderDeleteResult(true, retained = true)
         return if (spec.storageMode == StorageMode.SAF) {
             deleteSafFolder(spec)
         } else {

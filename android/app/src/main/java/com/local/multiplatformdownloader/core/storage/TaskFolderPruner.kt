@@ -23,7 +23,8 @@ class TaskFolderPruner @Inject constructor(
     private val inspector: StorageInspector,
 ) {
     internal fun pruneIfEmpty(spec: TaskSpec): TaskFolderPruneResult {
-        if (spec.taskFolder.isBlank()) return TaskFolderPruneResult(true, retained = true)
+        // 共用資料夾可能有其他任務、手動加入嘅檔案或空資料夾，唔可以自動清理。
+        if (spec.sharedDestination || spec.taskFolder.isBlank()) return TaskFolderPruneResult(true, retained = true)
         return if (spec.storageMode == StorageMode.SAF) pruneSaf(spec) else pruneDefault(spec.taskFolder)
     }
 
@@ -49,6 +50,7 @@ class TaskFolderPruner @Inject constructor(
      * directory, so author/platform containers disappear without risking unrelated files.
      */
     internal fun pruneManagedParents(spec: TaskSpec) {
+        if (spec.sharedDestination) return
         val parentPath = spec.taskFolder.substringBeforeLast('/', "")
         if (parentPath.isBlank()) return
         if (spec.storageMode == StorageMode.SAF) {

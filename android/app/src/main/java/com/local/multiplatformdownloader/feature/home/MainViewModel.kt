@@ -32,7 +32,10 @@ import com.local.multiplatformdownloader.core.update.UpdateRepository
 import com.local.multiplatformdownloader.feature.creator.CreatorLibraryRepository
 import com.local.multiplatformdownloader.feature.creator.CreatorWork
 import com.local.multiplatformdownloader.feature.creator.creatorKey
+import com.local.multiplatformdownloader.feature.creator.creatorAuthorFolder
 import com.local.multiplatformdownloader.feature.creator.creatorWorkFolder
+import com.local.multiplatformdownloader.core.model.usesSharedAuthorDestination
+import com.local.multiplatformdownloader.core.model.sharedDestinationTimestamp
 import com.local.multiplatformdownloader.feature.creator.creatorWorkKey
 import com.local.multiplatformdownloader.feature.creator.taskCreatorKey
 import com.local.multiplatformdownloader.feature.document.DocumentReaderData
@@ -561,10 +564,15 @@ class MainViewModel @Inject internal constructor(
                     result = result,
                     createAuthorIfMissing = shouldArchiveAuthor,
                 )
+                val profile = authorKey.takeIf(String::isNotBlank)?.let { creatorRepository.getCreator(it) }
+                val sharedDestination = profile != null && usesSharedAuthorDestination(result)
                 val taskFolder = if (authorKey.isBlank()) {
                     "独立作品/${result.platform.displayName}/${taskFolderName(createdAt, id)}"
+                } else if (sharedDestination && profile != null) {
+                    // 相片及普通影片直接儲存在作者目錄，唔再建立每篇作品資料夾。
+                    creatorAuthorFolder(profile)
                 } else {
-                    creatorRepository.getCreator(authorKey)?.let { profile ->
+                    profile?.let { profile ->
                         creatorWorkFolder(
                             profile,
                             CreatorWork(
@@ -600,6 +608,8 @@ class MainViewModel @Inject internal constructor(
                     storageRoot = customTreeUri.orEmpty(),
                     taskFolder = taskFolder,
                     authorKey = authorKey,
+                    sharedDestination = sharedDestination,
+                    destinationTimestamp = if (sharedDestination) sharedDestinationTimestamp(result.publishedAt, createdAt) else 0L,
                 )
                 val selectedParts = if (result.platform == SourcePlatform.BILIBILI && result.bilibiliParts.size > 1) {
                     result.bilibiliParts.filter { it.cid in requestedCids }
