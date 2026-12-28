@@ -23,3 +23,7 @@ internal fun browserExistingPath(paths: Iterable<String>, current: String): Stri
     while (path !in visible) path = browserParent(path)
     return path
 }
+
+// 每個資料夾只計下一層實際子目錄，唔將孫目錄重複計入。
+internal fun browserSubfolderCounts(paths: Iterable<String>): Map<String, Int> =
+    (browserPaths(paths) - "").groupingBy(::browserParent).eachCount()

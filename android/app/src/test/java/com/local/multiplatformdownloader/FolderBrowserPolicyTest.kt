@@ -22,6 +22,15 @@ class FolderBrowserPolicyTest {
         assertFalse(browserPaths(paths).any { it.contains("Escape") })
     }
 
+    @Test fun countsDirectSubfoldersWithoutCountingDescendantsTwice() {
+        val counts = browserSubfolderCounts(paths + listOf("作者/Anna", "作者/Anna/2026"))
+        assertEquals(3, counts[""])
+        assertEquals(2, counts["作者"])
+        assertEquals(1, counts["作者/Anna"])
+        assertEquals(0, counts["作者/Anna/2026"] ?: 0)
+        assertEquals(0, counts["Empty"] ?: 0)
+    }
+
     @Test fun deletedFolderReturnsToNearestVisibleAncestor() {
         assertEquals("作者", browserExistingPath(listOf("作者/Bob"), "作者/Anna/2026"))
         assertEquals("", browserExistingPath(emptyList(), "作者/Anna"))

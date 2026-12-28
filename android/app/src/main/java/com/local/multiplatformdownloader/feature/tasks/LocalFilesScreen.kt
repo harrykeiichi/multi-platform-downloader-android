@@ -159,15 +159,22 @@ internal fun LocalFilesScreen(
                         }
                     }
                 }
-                val children = browserFolders(folders.map { it.relativePath }, path, query)
+                val folderPaths = folders.map { it.relativePath }
+                val children = browserFolders(folderPaths, path, query)
+                val subfolderCounts = remember(folders) { browserSubfolderCounts(folderPaths) }
+                val fileCounts = remember(folders) { folders.associate { it.relativePath to it.files.size } }
                 // 搜尋只搵資料夾；進入結果後再顯示該層檔案。
                 val visibleFiles = if (query.isBlank()) files else emptyList()
                 Text("${children.size} folders · ${visibleFiles.size} files",
                     Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp)) {
                     if (!selectionMode) items(children, key = { "dir:$it" }) { folder ->
-                        val count = folders.singleOrNull { it.relativePath == folder }?.files?.size ?: 0
-                        FolderBrowserRow(folder, query.isNotBlank(), "$count files", enabled = !busy) {
+                        val count = fileCounts[folder] ?: 0
+                        val subfolders = subfolderCounts[folder] ?: 0
+                        val folderLabel = if (subfolders == 1) "subfolder" else "subfolders"
+                        val fileLabel = if (count == 1) "file" else "files"
+                        FolderBrowserRow(folder, query.isNotBlank(),
+                            "$subfolders $folderLabel · $count $fileLabel", enabled = !busy) {
                             navigate(folder)
                         }
                     }
