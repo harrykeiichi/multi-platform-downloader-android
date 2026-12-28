@@ -1,10 +1,11 @@
-name: Custom Android signed release
+name: Custom Android V1.1 validation
 
 on:
   push:
-    branches: [custom-v1.0]
-    # 只喺 Android 非 Markdown 檔案更改時自動編譯；文件及單獨工作流程更改唔觸發發布。
+    branches: [custom-v1.1]
+    # V1.1 開發期間只進行測試及編譯，唔簽名亦唔正式發布。
     paths:
+      - '.github/workflows/custom-android-test.yml'
       - 'android/**'
       - '!android/*.md'
       - '!android/**/*.md'
@@ -13,9 +14,9 @@ on:
 permissions:
   contents: read
 
-# 同一分支只發布一個版本，避免重複建立 Release。
+# 同一分支只執行最新測試，避免浪費編譯資源。
 concurrency:
-  group: custom-android-release-${{ github.ref }}
+  group: custom-android-validation-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -53,7 +54,7 @@ jobs:
       - name: Run tests and compile unsigned release
         working-directory: android
         run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease -PreleaseMinifyEnabled=false
-      - name: Upload unsigned build for signing
+      - name: Upload unsigned validation build
         uses: actions/upload-artifact@v4
         with:
           name: unsigned-release-build
@@ -69,77 +70,3 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  publish:
-    needs: build
-    if: github.ref == 'refs/heads/custom-v1.0'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    steps:
-      # Secret 未設定時唔會發布 unsigned APK，亦唔會使用臨時 Debug 金鑰。
-      - name: Check signing configuration and release status
-        id: signing
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          GH_TOKEN: ${{ github.token }}
-          TAG: v${{ needs.build.outputs.version }}
-        run: |
-          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/custom-v1.0" --jq .object.sha)
-          if [ "$head" != "$GITHUB_SHA" ]; then
-            echo "::notice::Outdated workflow commit; publication skipped."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          elif [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
-            echo "::notice::Release signing secrets are not configured. Build verified; publication skipped."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          elif gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::notice::Release $TAG already exists. Existing release will not be overwritten."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/setup-java@v4
-        if: steps.signing.outputs.ready == 'true'
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: actions/download-artifact@v4
-        if: steps.signing.outputs.ready == 'true'
-        with:
-          name: unsigned-release-build
-          path: unsigned
-      - name: Sign and verify release APK
-        if: steps.signing.outputs.ready == 'true'
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          VERSION: ${{ needs.build.outputs.version }}
-        run: |
-          set -euo pipefail
-          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          tools="$sdk/build-tools/35.0.0"
-          if [ ! -x "$tools/apksigner" ]; then
-            "$sdk/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
-          fi
-          # 金鑰只會喺臨時 runner 內解碼，完成後即刪除；唔寫入 log 或發布檔案。
-          keydir=$(mktemp -d)
-          trap 'rm -rf "$keydir"' EXIT
-          umask 077
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keydir/release.p12"
-          mkdir -p release
-          apk="release/MultiPlatformDownloaderCustom-$VERSION-arm64.apk"
-          "$tools/zipalign" -P 16 -f 4 unsigned/app-release-unsigned.apk "$keydir/aligned.apk"
-          "$tools/apksigner" sign --ks "$keydir/release.p12" --ks-type PKCS12 --ks-key-alias custom-release --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD --out "$apk" "$keydir/aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs "$apk"
-          (cd release && sha256sum "MultiPlatformDownloaderCustom-$VERSION-arm64.apk" > "MultiPlatformDownloaderCustom-$VERSION-arm64.apk.sha256")
-      - name: Publish signed GitHub release
-        if: steps.signing.outputs.ready == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.build.outputs.version }}
-        run: |
-          set -euo pipefail
-          tag="v$VERSION"
-          apk="release/MultiPlatformDownloaderCustom-$VERSION-arm64.apk"
-          gh release create "$tag" "$apk" "$apk.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MultiPlatform Downloader Custom $VERSION" --latest --notes "Custom signed Android ARM64 release. Separate RedNote international sign-in, anonymous-first parsing, bounded credential retry, clearer timeout errors, and scoped cookie forwarding. Retains RedNote HTTPS compatibility, single-instance sharing and secure GitHub updates. Separate custom app and download folder; original and test installations remain intact. Future releases signed with the same key can update in place."
