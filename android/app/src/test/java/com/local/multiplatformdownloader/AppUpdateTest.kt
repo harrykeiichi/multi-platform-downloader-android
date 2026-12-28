@@ -26,6 +26,14 @@ class AppUpdateTest {
     }
 
     @Test
+    fun `stable build updates both original release and V11 candidate`() {
+        // 正式版必須高過已安裝嘅 V1.1.0 測試版，先可以透過 Settings 更新。
+        assertTrue(compareReleaseVersions("1.1.1", "1.1.0") > 0)
+        assertTrue(compareReleaseVersions("1.1.1", "1.0.2") > 0)
+        validateUpdateIdentity("app.id", 53, setOf("cert"), "app.id", 54, setOf("cert"))
+    }
+
+    @Test
     fun `release parser selects arm64 apk and digest`() {
         val release = UpdateReleaseParser.parse(
             JSONObject(

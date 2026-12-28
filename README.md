@@ -10,7 +10,7 @@
 
 自訂版擁有獨立 App 識別碼、下載目錄及永久簽名，與原版、早期測試版分開。更新請使用自訂版 Releases 或 App 內置 Updates。
 
-V1.1.0 正進行測試候選驗證，新增 Automatic／Manual 作者目錄管理及真實 Local Files 掃描。正式發布前只透過 `custom-v1.1` GitHub Actions 提供簽名測試 APK；請參考 [Pixel 實機驗收](android/README.md#pixel-實機驗收)。
+V1.1 功能經 Pixel 實機驗收後，正式版為 **V1.1.1（Build 54）**：Automatic／Manual 作者目錄管理、逐層 Other Folder 及 Local Files 本地管理。舊正式版同 V1.1.0 測試版均可透過 Settings → Updates 升級。
 
 ---
 
