@@ -1,6 +1,7 @@
 package com.local.multiplatformdownloader.feature.storage
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -51,16 +52,22 @@ internal fun FolderBrowserHeader(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FolderBrowserRow(
     path: String,
     search: Boolean,
     subtitle: String? = null,
     enabled: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick)
+        Modifier.fillMaxWidth().combinedClickable(
+            enabled = enabled, onClick = onClick, onLongClick = onLongClick,
+            onClickLabel = "Open folder",
+            onLongClickLabel = if (onLongClick != null) "Manage folder" else null,
+        )
             .padding(vertical = 14.dp, horizontal = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -76,3 +83,4 @@ internal fun FolderBrowserRow(
     }
     HorizontalDivider()
 }
+

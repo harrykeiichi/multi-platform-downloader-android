@@ -19,6 +19,9 @@ import kotlinx.coroutines.withContext
 
 internal enum class LocalEdit { RENAME, COPY, MOVE, DELETE }
 
+// 檔案同資料夾操作共用一把鎖，防止兩邊同時搬移同一項目。
+internal val localStorageOperationMutex = Mutex()
+
 internal fun LocalFileEntry.asManagedItem(): ManagedFileItem? {
     val uri = sourceUri?.let(Uri::parse) ?: return null
     if (uri.scheme != "file" && uri.scheme != "content") return null
@@ -43,7 +46,7 @@ internal class LocalFileOperations(private val context: Context) {
         action: LocalEdit,
         newBase: String = "",
         destination: String = "",
-    ): String = mutex.withLock {
+    ): String = localStorageOperationMutex.withLock {
         withContext(Dispatchers.IO) {
             if (!localCanWrite(context, root)) return@withContext "Write access is required."
             if (selected.isEmpty()) return@withContext "No files selected."
@@ -248,7 +251,5 @@ internal class LocalFileOperations(private val context: Context) {
         }
     }
 
-    private companion object {
-        val mutex = Mutex()
-    }
 }
+

@@ -41,10 +41,13 @@ internal fun LocalFilesScreen(
     var preview by remember(rootKey) { mutableStateOf<ManagedFileItem?>(null) }
     var rename by remember(rootKey) { mutableStateOf<ManagedFileItem?>(null) }
     var pending by remember(rootKey) { mutableStateOf<LocalEdit?>(null) }
+    var folderSelection by remember(rootKey) { mutableStateOf<LocalFolderSelection?>(null) }
+    var folderAction by remember(rootKey) { mutableStateOf<LocalEdit?>(null) }
     var busy by remember(rootKey) { mutableStateOf(false) }
     var status by remember(rootKey) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val operations = remember(context.applicationContext) { LocalFileOperations(context.applicationContext) }
+    val folderOperations = remember(context.applicationContext) { LocalFolderOperations(context.applicationContext) }
     val imageLoader = remember(context.applicationContext) {
         ImageLoader.Builder(context.applicationContext).components { add(VideoFrameDecoder.Factory()) }
             .crossfade(true).build()
@@ -56,6 +59,8 @@ internal fun LocalFilesScreen(
         if (!settingsLoaded) return@LaunchedEffect
         loading = true
         selected = emptySet()
+        folderSelection = null
+        folderAction = null
         try {
             val scanned = viewModel.scanLocalFiles(customTreeUri)
             if (scanned.rootKey != rootKey) return@LaunchedEffect
@@ -110,6 +115,30 @@ internal fun LocalFilesScreen(
             } finally {
                 busy = false
                 selected = emptySet()
+                refresh++
+            }
+        }
+    }
+
+    fun closeFolderMenu() {
+        folderSelection = null
+        folderAction = null
+    }
+    fun performFolder(action: LocalEdit, name: String = "", target: String = "") {
+        val choice = folderSelection ?: return
+        if (busy || loading || !localCanWrite(context, customTreeUri)) return
+        closeFolderMenu()
+        busy = true
+        status = ""
+        scope.launch {
+            try {
+                status = folderOperations.edit(customTreeUri, choice, action, name, target)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                status = "Folder operation failed. Refresh to check."
+            } finally {
+                busy = false
                 refresh++
             }
         }
@@ -174,9 +203,19 @@ internal fun LocalFilesScreen(
                         val folderLabel = if (subfolders == 1) "subfolder" else "subfolders"
                         val fileLabel = if (count == 1) "file" else "files"
                         FolderBrowserRow(folder, query.isNotBlank(),
-                            "$subfolders $folderLabel · $count $fileLabel", enabled = !busy) {
-                            navigate(folder)
-                        }
+                            "$subfolders $folderLabel · $count $fileLabel", enabled = !busy,
+                            onLongClick = {
+                                val chosen = folders.singleOrNull { it.relativePath == folder }
+                                if (!localCanWrite(context, customTreeUri) || chosen?.directoryUri == null) {
+                                    status = "Write access is required to manage this folder."
+                                } else {
+                                    // 保存精確選取對象及當時可見嘅子樹，操作前再重新核對。
+                                    folderSelection = LocalFolderSelection(chosen,
+                                        folders.filter { folderIsWithin(folder, it.relativePath) })
+                                    folderAction = null
+                                }
+                            },
+                        ) { navigate(folder) }
                     }
                     items(visibleFiles, key = { "file:${it.id}" }) { file ->
                         val item = requireNotNull(file.asManagedItem())
@@ -238,6 +277,54 @@ internal fun LocalFilesScreen(
         )
         else -> Unit
     }
+    folderSelection?.let { choice ->
+        val folder = choice.folder
+        when (val action = folderAction) {
+            null -> AlertDialog(
+                onDismissRequest = ::closeFolderMenu,
+                title = { Text(folder.relativePath.substringAfterLast('/')) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(folder.relativePath, style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { folderAction = LocalEdit.RENAME }, modifier = Modifier.fillMaxWidth()) { Text("Rename") }
+                        TextButton(onClick = { folderAction = LocalEdit.COPY }, modifier = Modifier.fillMaxWidth()) { Text("Copy") }
+                        TextButton(onClick = { folderAction = LocalEdit.MOVE }, modifier = Modifier.fillMaxWidth()) { Text("Move") }
+                        TextButton(onClick = { folderAction = LocalEdit.DELETE }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = { TextButton(onClick = ::closeFolderMenu) { Text("Cancel") } },
+            )
+            LocalEdit.RENAME -> FolderRenameDialog(folder.relativePath.substringAfterLast('/'),
+                onDismiss = ::closeFolderMenu, onConfirm = { performFolder(LocalEdit.RENAME, name = it) })
+            LocalEdit.COPY, LocalEdit.MOVE -> DestinationFolderDialog(
+                action = action,
+                folders = folders,
+                source = browserParent(folder.relativePath),
+                rootLabel = rootLabel,
+                folderSource = folder.relativePath,
+                onDismiss = ::closeFolderMenu,
+                onConfirm = { performFolder(action, target = it) },
+            )
+            LocalEdit.DELETE -> AlertDialog(
+                onDismissRequest = ::closeFolderMenu,
+                title = { Text("Delete folder permanently?") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(folder.relativePath)
+                        Text("${choice.subtree.size - 1} visible subfolders · ${choice.subtree.sumOf { it.files.size }} visible files")
+                        Text("This deletes the folder and all its contents, including hidden files. This cannot be undone. Download history will not be changed.",
+                            color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                confirmButton = { Button(onClick = { performFolder(LocalEdit.DELETE) }) { Text("Delete folder") } },
+                dismissButton = { TextButton(onClick = ::closeFolderMenu) { Text("Cancel") } },
+            )
+        }
+    }
+
 }
 
 @Composable
@@ -248,14 +335,17 @@ private fun DestinationFolderDialog(
     rootLabel: String,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
+    folderSource: String? = null,
 ) {
     var path by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     fun navigate(next: String) { path = next; query = "" }
     fun up() { if (query.isNotBlank()) query = "" else navigate(browserParent(path)) }
     val children = browserFolders(folders.map { it.relativePath }, path, query)
+        .filter { folderSource == null || !folderIsWithin(folderSource, it) }
     val valid = folders.singleOrNull { it.relativePath == path }?.directoryUri != null &&
-        !(action == LocalEdit.MOVE && path == source)
+        if (folderSource == null) !(action == LocalEdit.MOVE && path == source)
+        else folderDestinationAllowed(folderSource, path, action == LocalEdit.MOVE)
     AlertDialog(
         onDismissRequest = { if (path.isNotBlank() || query.isNotBlank()) up() else onDismiss() },
         title = { Text(if (action == LocalEdit.COPY) "Copy to" else "Move to") },
@@ -277,6 +367,23 @@ private fun DestinationFolderDialog(
                 Text(if (action == LocalEdit.COPY) "Copy Here" else "Move Here")
             }
         },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+
+@Composable
+private fun FolderRenameDialog(name: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    var value by remember(name) { mutableStateOf(name) }
+    val valid = validNewDownloadFolderName(value) && value != name
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename folder") },
+        text = {
+            OutlinedTextField(value, { value = it }, singleLine = true,
+                label = { Text("Folder name") }, isError = value.isNotEmpty() && !validNewDownloadFolderName(value))
+        },
+        confirmButton = { Button(onClick = { onConfirm(value) }, enabled = valid) { Text("Rename") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
