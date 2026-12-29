@@ -60,12 +60,15 @@ internal fun FolderBrowserRow(
     subtitle: String? = null,
     enabled: Boolean = true,
     onLongClick: (() -> Unit)? = null,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    selectionEnabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().combinedClickable(
-            enabled = enabled, onClick = onClick, onLongClick = onLongClick,
-            onClickLabel = "Open folder",
+            enabled = enabled && (!selectionMode || selectionEnabled), onClick = onClick, onLongClick = onLongClick,
+            onClickLabel = if (selectionMode) "Toggle selection" else "Open folder",
             onLongClickLabel = if (onLongClick != null) "Manage folder" else null,
         )
             .padding(vertical = 14.dp, horizontal = 4.dp),
@@ -79,8 +82,12 @@ internal fun FolderBrowserRow(
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Icon(Icons.Default.ChevronRight, null)
+        if (selectionMode) {
+            Checkbox(checked = selected, onCheckedChange = { onClick() },
+                enabled = enabled && selectionEnabled)
+        } else Icon(Icons.Default.ChevronRight, null)
     }
     HorizontalDivider()
 }
+
 

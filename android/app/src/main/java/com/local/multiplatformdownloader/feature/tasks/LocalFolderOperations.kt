@@ -12,6 +12,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
@@ -117,9 +118,9 @@ private class SafFolderGateway(private val context: Context, private val root: U
 }
 
 internal class LocalFolderOperations(private val context: Context) {
-    suspend fun edit(
+    suspend fun editBatch(
         root: String?,
-        selection: LocalFolderSelection,
+        selections: List<LocalFolderSelection>,
         action: LocalEdit,
         newName: String = "",
         destination: String = "",
@@ -127,24 +128,17 @@ internal class LocalFolderOperations(private val context: Context) {
         withContext(Dispatchers.IO) {
             try {
                 check(localCanWrite(context, root)) { "Write access is required." }
-                val sourcePath = selection.folder.relativePath
-                check(validDownloadFolderPath(sourcePath)) { "The download root cannot be modified." }
+                val paths = selections.map { it.folder.relativePath }
+                check(paths.isNotEmpty() && topLevelSelectedFolders(paths).size == paths.size) {
+                    "Invalid or overlapping folder selection."
+                }
+                check(action != LocalEdit.RENAME || paths.size == 1) { "Select one item to rename." }
                 val transferring = action == LocalEdit.COPY || action == LocalEdit.MOVE
-                if (transferring) check(folderDestinationAllowed(sourcePath, destination, action == LocalEdit.MOVE)) {
-                    "Choose a destination outside the selected folder."
+                if (transferring) check(paths.all { folderDestinationAllowed(it, destination, action == LocalEdit.MOVE) }) {
+                    "Choose a destination outside every selected folder."
                 }
                 val snapshot = LocalFilesScanner(context).scan(root)
                 check(snapshot.rootKey == downloadFolderRootKey(root))
-                val fresh = snapshot.folders.singleOrNull { it.relativePath == sourcePath }
-                check(fresh != null && fresh.directoryUri != null && fresh.directoryUri == selection.folder.directoryUri) {
-                    "Folder has changed. Refresh and try again."
-                }
-                val subtree = snapshot.folders.filter { folderIsWithin(sourcePath, it.relativePath) }
-                check(subtree == selection.subtree) { "Folder contents changed. Refresh and select again." }
-                val parent = snapshot.folders.singleOrNull { it.relativePath == browserParent(sourcePath) }
-                    ?: error("Parent folder is unavailable.")
-                val target = if (transferring) snapshot.folders.singleOrNull { it.relativePath == destination }
-                    ?: error("Destination folder is unavailable.") else null
 
                 // 由新掃描結果獲取準確地址，而唔係自行拼合 SAF 文件 ID。
                 val gateway: FolderTreeGateway
@@ -161,25 +155,47 @@ internal class LocalFolderOperations(private val context: Context) {
                     resolve = { folder -> saf.node(requireNotNull(folder.directoryUri)) }
                 }
                 val manager = FolderTreeManager(gateway)
-                val sourceNode = resolve(fresh)
-                val parentNode = resolve(parent)
-                when (action) {
-                    LocalEdit.RENAME -> { manager.rename(sourceNode, parentNode, newName); "Folder renamed." }
-                    LocalEdit.COPY -> {
-                        val copied = manager.copy(sourceNode, parentNode, resolve(requireNotNull(target)))
-                        "Folder copied: ${copied.name}"
+                val target = if (transferring) snapshot.folders.singleOrNull { it.relativePath == destination }
+                    ?: error("Destination folder is unavailable.") else null
+                var succeeded = 0
+                var firstFailure: String? = null
+                for (selection in selections) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    try {
+                        val sourcePath = selection.folder.relativePath
+                        val fresh = snapshot.folders.singleOrNull { it.relativePath == sourcePath }
+                        check(fresh != null && fresh.directoryUri != null && fresh.directoryUri == selection.folder.directoryUri) {
+                            "Folder has changed. Refresh and try again."
+                        }
+                        val subtree = snapshot.folders.filter { folderIsWithin(sourcePath, it.relativePath) }
+                        check(subtree == selection.subtree) { "Folder contents changed. Refresh and select again." }
+                        val parent = snapshot.folders.singleOrNull { it.relativePath == browserParent(sourcePath) }
+                            ?: error("Parent folder is unavailable.")
+                        val sourceNode = resolve(fresh)
+                        val parentNode = resolve(parent)
+                        when (action) {
+                            LocalEdit.RENAME -> manager.rename(sourceNode, parentNode, newName)
+                            LocalEdit.COPY -> manager.copy(sourceNode, parentNode, resolve(requireNotNull(target)))
+                            LocalEdit.MOVE -> check(manager.move(sourceNode, parentNode, resolve(requireNotNull(target)))) {
+                                "A verified copy was created, but some source files remain. Refresh to check."
+                            }
+                            LocalEdit.DELETE -> manager.delete(sourceNode, parentNode)
+                        }
+                        succeeded++
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        // 某個資料夾失敗仍保留已成功結果；唔會誤報批次全部成功。
+                        if (firstFailure == null) firstFailure = error.message?.takeIf { it.isNotBlank() }
+                            ?: "Check access and refresh."
                     }
-                    LocalEdit.MOVE -> {
-                        if (manager.move(sourceNode, parentNode, resolve(requireNotNull(target)))) "Folder moved."
-                        else "A verified copy was created, but some source files remain. Refresh to check."
-                    }
-                    LocalEdit.DELETE -> { manager.delete(sourceNode, parentNode); "Folder deleted." }
                 }
+                "Folders: $succeeded succeeded, ${selections.size - succeeded} failed." +
+                    (firstFailure?.let { " $it" } ?: "")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                val detail = error.message.orEmpty()
-                "Folder operation stopped. ${detail.ifBlank { "Check access and refresh." }}"
+                "Folder operation stopped. ${error.message.orEmpty().ifBlank { "Check access and refresh." }}"
             }
         }
     }

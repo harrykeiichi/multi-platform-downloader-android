@@ -44,7 +44,7 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           code=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)[[:space:]]*$/\1/p' android/app/build.gradle.kts)
           [[ "$code" =~ ^[0-9]+$ ]]
-          [[ "$version" == "1.1.1" && "$code" -gt 54 ]]
+          [[ "$version" == "1.1.2" && "$code" -gt 56 ]]
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "version_code=$code" >> "$GITHUB_OUTPUT"
       - name: Verify Android SDK 35
@@ -101,15 +101,15 @@ jobs:
         with:
           name: unsigned-release-build
           path: unsigned
-      # 下載已發布嘅 1.1.1 作證書及識別碼對照；唔會改動舊 Release。
-      - name: Download and verify V1.1.1 reference APK
+      # 下載已發布嘅 1.1.2 作證書及識別碼對照；唔會改動舊 Release。
+      - name: Download and verify V1.1.2 reference APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p reference
-          gh release download v1.1.1 --repo "$GITHUB_REPOSITORY" --pattern 'MultiPlatformDownloaderCustom-1.1.1-arm64.apk' --dir reference
-          (cd reference && printf '%s  %s\n' '45babda182bdd6c7b6f97e719445528d019b21aba49bfefbda3ff30414227610' 'MultiPlatformDownloaderCustom-1.1.1-arm64.apk' | sha256sum -c -)
+          gh release download v1.1.2 --repo "$GITHUB_REPOSITORY" --pattern 'MultiPlatformDownloaderCustom-1.1.2-arm64.apk' --dir reference
+          (cd reference && printf '%s  %s\n' '35a9d5802ef86c96dbfbea3fdd5ba66f6618b7be74e76b9a1ea361c59ea63079' 'MultiPlatformDownloaderCustom-1.1.2-arm64.apk' | sha256sum -c -)
       - name: Sign test APK using the existing release key and verify upgrade compatibility
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -130,7 +130,7 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keydir/release.p12"
           mkdir -p signed-test
           apk="signed-test/MultiPlatformDownloaderCustom-$VERSION-arm64.apk"
-          old="reference/MultiPlatformDownloaderCustom-1.1.1-arm64.apk"
+          old="reference/MultiPlatformDownloaderCustom-1.1.2-arm64.apk"
           "$tools/zipalign" -P 16 -f 4 unsigned/app-release-unsigned.apk "$keydir/aligned.apk"
           "$tools/apksigner" sign --ks "$keydir/release.p12" --ks-type PKCS12 --ks-key-alias custom-release --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD --out "$apk" "$keydir/aligned.apk"
           "$tools/apksigner" verify --verbose --print-certs "$old" > "$keydir/old-certs.txt"
@@ -151,9 +151,9 @@ jobs:
           new_code=$(printf '%s\n' "$badging" | sed -n "s/^package:.* versionCode='\([0-9]*\)'.*/\1/p")
           new_version=$(printf '%s\n' "$badging" | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
           [[ "$old_package" == 'com.harrykeiichi.multiplatformdownloader.custom' && "$new_package" == "$old_package" ]]
-          [[ "$old_code" == "54" && "$new_code" == "$VERSION_CODE" && "$new_code" -gt "$old_code" ]]
+          [[ "$old_code" == "56" && "$new_code" == "$VERSION_CODE" && "$new_code" -gt "$old_code" ]]
           [[ "$new_version" == "$VERSION" ]]
-          printf '%s\n' "Application ID: $new_package" "Version: $new_version" "Version code: $new_code (previous: $old_code)" "V1.1.1 signing certificate: MATCH" "Pixel hands-on validation: PENDING" > signed-test/upgrade-verification.txt
+          printf '%s\n' "Application ID: $new_package" "Version: $new_version" "Version code: $new_code (previous: $old_code)" "V1.1.2 signing certificate: MATCH" "Pixel hands-on validation: PENDING" > signed-test/upgrade-verification.txt
           (cd signed-test && sha256sum "MultiPlatformDownloaderCustom-$VERSION-arm64.apk" > "MultiPlatformDownloaderCustom-$VERSION-arm64.apk.sha256")
       # 只上傳同一工作流程嘅測試 artifact；未獲 Pixel 實機確認之前冇 Release 或 tag。
       - name: Upload verified signed test APK
@@ -167,4 +167,5 @@ jobs:
             signed-test/upgrade-verification.txt
           if-no-files-found: error
           retention-days: 30
+
 

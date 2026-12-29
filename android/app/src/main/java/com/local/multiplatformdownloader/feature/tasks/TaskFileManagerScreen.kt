@@ -371,9 +371,10 @@ internal fun ManagedFileActionBar(
     onDelete: () -> Unit,
     english: Boolean = false,
     writeEnabled: Boolean = true,
+    shareEnabled: Boolean = true,
 ) {
     BottomAppBar {
-        ManagedFileAction(if (english) "Share" else "分享", Icons.Default.Share, !operationInProgress, onShare)
+        ManagedFileAction(if (english) "Share" else "分享", Icons.Default.Share, shareEnabled && !operationInProgress, onShare)
         ManagedFileAction(if (english) "Rename" else "重命名", Icons.Default.DriveFileRenameOutline, renameEnabled && writeEnabled && !operationInProgress, onRename)
         ManagedFileAction(if (english) "Copy" else "复制", Icons.Default.ContentCopy, writeEnabled && !operationInProgress, onCopy)
         ManagedFileAction(if (english) "Move" else "移动", Icons.AutoMirrored.Filled.DriveFileMove, writeEnabled && !operationInProgress, onMove)
@@ -577,4 +578,5 @@ private fun TaskOutput.isLinkedDocumentMedia(): Boolean = relativePath.startsWit
 
 private fun TaskOutput.isMarkdownDocument(): Boolean =
     mediaMimeType(displayName, mimeType) == "text/markdown"
+
 
