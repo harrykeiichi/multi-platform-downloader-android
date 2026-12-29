@@ -17,13 +17,14 @@
 - 只從自家 GitHub Releases 檢查及下載更新；安裝前驗證 APK 版本、簽名同檔案完整性。喺 设置 → Updates → Check for updates 檢查版本。如第一次安裝授權後返回 App，可能需要再撳 Install update。
 - 現有已下載媒體、正式版私有設定及任務資料唔需要因正常覆蓋升級而搬動。
 
-### V1.1.1 正式版功能
+### V1.1.2 正式版功能
 
 1. 喺 Settings 嘅 **Folder Management** 揀 Automatic 或 Manual；根目錄仍由原有保存位置設定決定。
 2. 解析作品後，已知作者預設選取 **Organize by Author**，新作者預設取消。取消選取將本次作品作獨立下載，不會取消收藏。
 3. Manual 模式選取作者歸類後，可選 **Original Author Folder** 或 **Other Folder**。後者由已授權根目錄開始逐層瀏覽，提供搜尋、Refresh 及建立新資料夾。新資料夾喺確認下載時先建立；文件及 Bilibili 多分 P 保留原有結構。
 4. 本地下載頁嘅 **Download History** 保留原有獨立作品、作者及其下載紀錄；**Local Files** 逐層瀏覽現存資料夾，顯示直接子資料夾及檔案數量，支援縮圖、預覽、長按多選、Rename、Copy、Move、Delete 同 Share。撳 Refresh 可反映 PC 搬移、加入或刪除嘅檔案，而唔會清空歷史。
-5. 如 Android 只提供部分存取權限，清單會顯示 Partial access；授予所有檔案權限或使用已授權自訂目錄後可重新掃描。
+5. 長按一個子資料夾可 Rename、Copy、Move 或 Delete；Copy／Move 使用共用目的地選擇器，Delete 包括內容並需要確認。唔會改寫 Download History。
+6. 如 Android 只提供部分存取權限，清單會顯示 Partial access；授予所有檔案權限或使用已授權自訂目錄後可重新掃描。
 
 ### Pixel 實機驗收
 
@@ -36,10 +37,10 @@
 ## 自訂版開發及發布
 
 - V1.1 開發分支：`custom-v1.1`。原版及 `custom-v1.0` 保留。
-- V1.1 使用 GitHub Actions 自動測試、編譯及簽署測試 artifact；Android 非 Markdown 或驗證工作流程更改會觸發。測試流程冇正式發布步驟；V1.1.1 喺獲准合併 main 後由獨立、指定版本發布流程驗證及發布。
+- V1.1 使用 GitHub Actions 自動測試、編譯及簽署測試 artifact；Android 非 Markdown 或驗證工作流程更改會觸發。測試流程冇正式發布步驟；獲准合併 main 後由獨立、指定版本發布流程驗證及發布。
 - 每次正式版本應同步更新 `android/CHANGELOG.md`、版本名稱及遞增版本編號，並準備對應 GitHub Release 說明；如使用方式有改動，再更新本 README。
 - 正式發布需配置 `ANDROID_KEYSTORE_BASE64` 同 `ANDROID_KEYSTORE_PASSWORD`。私鑰同密碼唔可以提交去 GitHub 程式碼或公開；請安全備份及保持同一永久金鑰。
-- V1.1 驗證流程要求原有簽名 secret，並與已發布 1.0.2 APK 嘅證書比對；未配置金鑰或證書唔相符會明確失敗，不使用臨時測試金鑰。
+- V1.1 驗證流程要求原有簽名 secret，並與上一個正式 APK 嘅證書比對；未配置金鑰或證書唔相符會明確失敗，不使用臨時測試金鑰。
 - 純文件修改不需要增加 App 版本號。
 
 ---

@@ -31,6 +31,8 @@ class AppUpdateTest {
         assertTrue(compareReleaseVersions("1.1.1", "1.1.0") > 0)
         assertTrue(compareReleaseVersions("1.1.1", "1.0.2") > 0)
         validateUpdateIdentity("app.id", 53, setOf("cert"), "app.id", 54, setOf("cert"))
+        assertTrue(compareReleaseVersions("1.1.2", "1.1.1") > 0)
+        validateUpdateIdentity("app.id", 55, setOf("cert"), "app.id", 56, setOf("cert"))
     }
 
     @Test

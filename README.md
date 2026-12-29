@@ -10,7 +10,7 @@
 
 自訂版擁有獨立 App 識別碼、下載目錄及永久簽名，與原版、早期測試版分開。更新請使用自訂版 Releases 或 App 內置 Updates。
 
-V1.1 功能經 Pixel 實機驗收後，正式版為 **V1.1.1（Build 54）**：Automatic／Manual 作者目錄管理、逐層 Other Folder 及 Local Files 本地管理。舊正式版同 V1.1.0 測試版均可透過 Settings → Updates 升級。
+最新正式版 **V1.1.2（Build 56）**：保留 Automatic／Manual、逐層 Other Folder 同 Local Files，並加入長按單個資料夾 Rename／Copy／Move／Delete。舊正式版及測試版可透過 Settings → Updates 升級。
 
 ---
 

@@ -20,8 +20,8 @@ android {
         applicationId = "com.harrykeiichi.multiplatformdownloader.custom"
         minSdk = 29
         targetSdk = 34
-        versionCode = 55
-        versionName = "1.1.1"
+        versionCode = 56
+        versionName = "1.1.2"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
