@@ -1,0 +1,237 @@
+name: Publish approved Custom Android V1.1.3
+
+on:
+  # 一次性正式發布：只有 main 新增呢份指定版本工作流程先會自動觸發。
+  push:
+    branches: [main]
+    paths: ['.github/workflows/custom-android-release-v1.1.3.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一分支只執行最新測試，避免浪費編譯資源。
+concurrency:
+  group: custom-android-release-v1.1.3
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      version_code: ${{ steps.version.outputs.version_code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Read release version
+        id: version
+        run: |
+          version=$(sed -nE 's/^[[:space:]]*versionName = "([0-9]+\.[0-9]+\.[0-9]+)"[[:space:]]*$/\1/p' android/app/build.gradle.kts)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          code=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)[[:space:]]*$/\1/p' android/app/build.gradle.kts)
+          [[ "$code" =~ ^[0-9]+$ ]]
+          [[ "$version" == "1.1.3" && "$code" == "59" && "$GITHUB_REF" == "refs/heads/main" ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "version_code=$code" >> "$GITHUB_OUTPUT"
+      - name: Verify Android SDK 35
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35"
+          fi
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+      # 先做全部測試，再建立未簽名正式 APK；暫時唔開啟程式碼縮減，以維持已測試行為。
+      - name: Run unit tests, compile device tests and build unsigned release
+        working-directory: android
+        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:assembleRelease -PreleaseMinifyEnabled=false
+      - name: Upload unsigned validation build
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-release-build
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: android/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  sign-release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Verify latest branch commit and signing configuration
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          [[ "$head" == "$GITHUB_SHA" ]] || { echo "::error::Workflow commit is no longer the latest main commit."; exit 1; }
+          [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" ]] || { echo "::error::Existing release signing secrets are required; no temporary key will be used."; exit 1; }
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-release-build
+          path: unsigned
+      # 下載已發布嘅 1.1.2 作證書及識別碼對照；唔會改動舊 Release。
+      - name: Download and verify V1.1.2 reference APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p reference
+          gh release download v1.1.2 --repo "$GITHUB_REPOSITORY" --pattern 'MultiPlatformDownloaderCustom-1.1.2-arm64.apk' --dir reference
+          (cd reference && printf '%s  %s\n' '35a9d5802ef86c96dbfbea3fdd5ba66f6618b7be74e76b9a1ea361c59ea63079' 'MultiPlatformDownloaderCustom-1.1.2-arm64.apk' | sha256sum -c -)
+      - name: Sign release APK using the existing release key and verify upgrade compatibility
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VERSION: ${{ needs.build.outputs.version }}
+          VERSION_CODE: ${{ needs.build.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          tools="$sdk/build-tools/35.0.0"
+          if [ ! -x "$tools/apksigner" ] || [ ! -x "$tools/aapt" ]; then
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          fi
+          # 金鑰只喺臨時 runner 內解碼；唔加入 artifact、Git 或 log。
+          keydir=$(mktemp -d)
+          trap 'rm -rf "$keydir"' EXIT
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keydir/release.p12"
+          mkdir -p signed-release
+          apk="signed-release/MultiPlatformDownloaderCustom-$VERSION-arm64.apk"
+          old="reference/MultiPlatformDownloaderCustom-1.1.2-arm64.apk"
+          "$tools/zipalign" -P 16 -f 4 unsigned/app-release-unsigned.apk "$keydir/aligned.apk"
+          "$tools/apksigner" sign --ks "$keydir/release.p12" --ks-type PKCS12 --ks-key-alias custom-release --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD --out "$apk" "$keydir/aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs "$old" > "$keydir/old-certs.txt"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$keydir/new-certs.txt"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          # 比對實際舊版同新版嘅完整簽名證書集合，而唔係只依賴 secret 名稱。
+          awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print $NF }' "$keydir/old-certs.txt" | sort -u > "$keydir/old-digests.txt"
+          awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print $NF }' "$keydir/new-certs.txt" | sort -u > "$keydir/new-digests.txt"
+          test -s "$keydir/old-digests.txt"
+          test -s "$keydir/new-digests.txt"
+          cmp "$keydir/old-digests.txt" "$keydir/new-digests.txt"
+          cp "$keydir/new-digests.txt" signed-release/certificate-sha256.txt
+          old_badging=$("$tools/aapt" dump badging "$old")
+          badging=$("$tools/aapt" dump badging "$apk")
+          old_package=$(printf '%s\n' "$old_badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+          new_package=$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+          old_code=$(printf '%s\n' "$old_badging" | sed -n "s/^package:.* versionCode='\([0-9]*\)'.*/\1/p")
+          new_code=$(printf '%s\n' "$badging" | sed -n "s/^package:.* versionCode='\([0-9]*\)'.*/\1/p")
+          new_version=$(printf '%s\n' "$badging" | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
+          [[ "$old_package" == 'com.harrykeiichi.multiplatformdownloader.custom' && "$new_package" == "$old_package" ]]
+          [[ "$old_code" == "56" && "$new_code" == "$VERSION_CODE" && "$new_code" -gt 58 ]]
+          [[ "$new_version" == "$VERSION" ]]
+          printf '%s\n' "Application ID: $new_package" "Version: $new_version" "Version code: $new_code (previous: $old_code)" "V1.1.2 signing certificate: MATCH" "Build 57 folder multi-selection and build 58 haptics validated on owner Pixel; release installation pending" > signed-release/upgrade-verification.txt
+          (cd signed-release && sha256sum "MultiPlatformDownloaderCustom-$VERSION-arm64.apk" > "MultiPlatformDownloaderCustom-$VERSION-arm64.apk.sha256")
+      # 簽名及校驗通過後先畀發布工作使用；唔會重簽或改動檔案。
+      - name: Upload verified signed release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MultiPlatformDownloaderCustom-${{ needs.build.outputs.version }}-arm64-signed-release
+          path: |
+            signed-release/*.apk
+            signed-release/*.sha256
+            signed-release/certificate-sha256.txt
+            signed-release/upgrade-verification.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: [build, sign-release]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MultiPlatformDownloaderCustom-1.1.3-arm64-signed-release
+          path: release-files
+      - name: Verify main, previous release and signed package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/main" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == "v1.1.2" ]]
+          # 唔覆寫任何已存在 tag 或 Release。
+          if gh release view v1.1.3 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::v1.1.3 already exists; inspect manually."
+            exit 1
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.1.3" >/dev/null 2>&1; then
+            echo "::error::v1.1.3 tag already exists; inspect manually."
+            exit 1
+          fi
+          (cd release-files && sha256sum -c MultiPlatformDownloaderCustom-1.1.3-arm64.apk.sha256)
+      - name: Create draft, validate uploaded assets, then publish stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk=MultiPlatformDownloaderCustom-1.1.3-arm64.apk
+          checksum="$apk.sha256"
+          cat > release-notes.md <<'NOTES'
+          Unified file and folder selection (build 59).
+
+          - Long-press a folder or file to enter the same multi-select mode. Use Select All, Clear All, Copy, Move, or Delete for multiple folders and files together; Rename remains single-item.
+          - Selected parent folders include their descendants automatically, avoiding duplicate operations. Existing destination and overwrite protections are preserved, and deletion requires confirmation.
+          - Long-press, checkbox selection changes, Select All and Clear All use Android system haptic feedback; ordinary folder navigation and file previews do not add vibration.
+          - Share remains available for files only. Download History and existing saved media are not changed by the update.
+
+          Build 57 multi-selection and build 58 haptics passed the owner's Pixel hands-on tests. This release rebuilds and verifies the signed ARM64 APK using the same app ID and signing certificate.
+
+          Update via Settings > Updates > Check for updates > Update now > Install update. Existing V1.1.2 releases and test builds 57/58 can upgrade in place without uninstalling.
+          NOTES
+          # 先建立草稿；所有附件齊全並核實之後才開放 App 偵測。
+          gh release create v1.1.3 "release-files/$apk" "release-files/$checksum" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "MultiPlatform Downloader Custom 1.1.3" --notes-file release-notes.md
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name == "v1.1.3") | .id')
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          expected_size=$(stat -c %s "release-files/$apk")
+          expected_digest=$(sha256sum "release-files/$apk" | cut -d' ' -f1)
+          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" > draft.json
+          jq -e --arg apk "$apk" --arg checksum "$checksum" --arg sha "$GITHUB_SHA" \
+            --arg digest "sha256:$expected_digest" --argjson size "$expected_size" \
+            '.draft == true and .prerelease == false and .target_commitish == $sha and
+             (.assets | length == 2) and
+             any(.assets[]; .name == $apk and .size == $size and .state == "uploaded" and .digest == $digest) and
+             any(.assets[]; .name == $checksum and .size > 0 and .state == "uploaded")' draft.json
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          gh release edit v1.1.3 --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          # 確認正式 latest Release 對應 updater 所需嘅穩定 tag 同 ARM64 APK。
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > latest.json
+          jq -e --arg apk "$apk" --arg digest "sha256:$expected_digest" \
+            '.tag_name == "v1.1.3" and .draft == false and .prerelease == false and
+             any(.assets[]; .name == $apk and .digest == $digest and .state == "uploaded")' latest.json

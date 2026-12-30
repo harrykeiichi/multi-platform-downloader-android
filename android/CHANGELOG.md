@@ -6,6 +6,14 @@
 
 暫無下一版功能。
 
+## [1.1.3] — 統一檔案／資料夾多選及觸感回饋（Build 59）
+
+- Local Files 長按任何檔案或資料夾進入同一套多選模式，支援 Folder／File 混合選取、Select All 及 Clear All。Copy／Move／Delete 支援批量操作；Rename 只限單一項目，Share 仍只支援檔案。
+- 搜尋結果同時選中父目錄及子目錄時，只操作父目錄一次；保留防覆寫、禁止移入自身及子目錄、刪除確認等安全檢查。Download History 唔會被本地檔案操作改寫。
+- 長按、勾選／取消勾選、Select All／Clear All 使用 Android 原生觸感回饋，遵守手機系統設定；普通導航及預覽不額外震動。
+- Build 57 多選及 Build 58 觸感回饋通過自動測試、簽名核對及用戶 Pixel 實機驗收。正式 Build 59 發布流程重新驗證編譯、簽名、App ID 及版本相容性；正式版經 Settings 覆蓋升級嘅實機確認尚待進行。
+- 正式版本升至 1.1.3，已安裝 V1.1.2（Build 56、57、58）可直接檢查更新；保留原有 App 識別碼、下載根目錄及永久簽名。
+
 ## [1.1.2] — 資料夾管理（Build 56）
 
 - Local Files 新增長按子資料夾 Rename、Copy、Move、Delete。支援整個巢狀資料夾，刪除前需要確認，根目錄受保護。

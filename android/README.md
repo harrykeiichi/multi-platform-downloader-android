@@ -17,13 +17,13 @@
 - 只從自家 GitHub Releases 檢查及下載更新；安裝前驗證 APK 版本、簽名同檔案完整性。喺 设置 → Updates → Check for updates 檢查版本。如第一次安裝授權後返回 App，可能需要再撳 Install update。
 - 現有已下載媒體、正式版私有設定及任務資料唔需要因正常覆蓋升級而搬動。
 
-### V1.1.2 正式版功能
+### V1.1.3 正式版功能
 
 1. 喺 Settings 嘅 **Folder Management** 揀 Automatic 或 Manual；根目錄仍由原有保存位置設定決定。
 2. 解析作品後，已知作者預設選取 **Organize by Author**，新作者預設取消。取消選取將本次作品作獨立下載，不會取消收藏。
 3. Manual 模式選取作者歸類後，可選 **Original Author Folder** 或 **Other Folder**。後者由已授權根目錄開始逐層瀏覽，提供搜尋、Refresh 及建立新資料夾。新資料夾喺確認下載時先建立；文件及 Bilibili 多分 P 保留原有結構。
 4. 本地下載頁嘅 **Download History** 保留原有獨立作品、作者及其下載紀錄；**Local Files** 逐層瀏覽現存資料夾，顯示直接子資料夾及檔案數量，支援縮圖、預覽、長按多選、Rename、Copy、Move、Delete 同 Share。撳 Refresh 可反映 PC 搬移、加入或刪除嘅檔案，而唔會清空歷史。
-5. 長按一個子資料夾可 Rename、Copy、Move 或 Delete；Copy／Move 使用共用目的地選擇器，Delete 包括內容並需要確認。唔會改寫 Download History。
+5. 長按 Folder 或 File 進入共用多選模式，支援混合選取、Select All／Clear All、批量 Copy／Move／Delete 及單項 Rename；Share 只支援 File。Copy／Move 使用共用目的地選擇器，Delete 包括內容並需要確認。長按及選取使用 Android 系統觸感回饋。唔會改寫 Download History。
 6. 如 Android 只提供部分存取權限，清單會顯示 Partial access；授予所有檔案權限或使用已授權自訂目錄後可重新掃描。
 
 ### Pixel 實機驗收
