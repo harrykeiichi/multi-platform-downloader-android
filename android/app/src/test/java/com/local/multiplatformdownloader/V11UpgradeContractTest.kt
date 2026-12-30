@@ -10,10 +10,10 @@ import org.junit.Test
 class V11UpgradeContractTest {
     @Test
     fun releaseKeepsCustomIdentityAndUpgradeVersion() {
-        // 1.0.2 正式版 versionCode 係 50；保留 App ID 同原有預設目錄，先可以原位升級。
+        // 1.1.2 正式及測試版最高 versionCode 係 58；保留 App ID 同預設目錄，先可以原位升級。
         assertEquals("com.harrykeiichi.multiplatformdownloader.custom", BuildConfig.APPLICATION_ID)
-        assertEquals("1.1.2", BuildConfig.VERSION_NAME)
-        assertTrue(BuildConfig.VERSION_CODE > 55)
+        assertEquals("1.1.3", BuildConfig.VERSION_NAME)
+        assertTrue(BuildConfig.VERSION_CODE > 58)
         assertEquals("MultiPlatformDownloaderCustom", ProductIdentity.DEFAULT_DOWNLOAD_DIRECTORY)
         assertEquals(FolderManagementMode.AUTOMATIC, AppSettings().folderManagement)
     }

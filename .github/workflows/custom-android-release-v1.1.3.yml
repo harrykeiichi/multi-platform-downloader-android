@@ -51,7 +51,7 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35"
           fi
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
-      # 先做全部測試，再建立未簽名正式 APK；暫時唔開啟程式碼縮減，以維持已測試行為。
+      # 先做全部測試（包括 V1.1.3 版本及 Build 58 升級門檻），再建立未簽名正式 APK；保留已測試嘅程式碼縮減設定。
       - name: Run unit tests, compile device tests and build unsigned release
         working-directory: android
         run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:assembleRelease -PreleaseMinifyEnabled=false
