@@ -12,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import com.local.multiplatformdownloader.core.ui.selectionHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -65,9 +67,21 @@ internal fun FolderBrowserRow(
     selectionEnabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val view = LocalView.current
+    // 撳資料夾列或 Checkbox 都用同一個選取回饋，普通導航唔震。
+    val selectOrOpen: () -> Unit = {
+        if (selectionMode && selectionEnabled) view.selectionHapticFeedback()
+        onClick()
+    }
+    val selectOnLongPress: (() -> Unit)? = onLongClick?.let { callback ->
+        {
+            if (selectionEnabled) view.selectionHapticFeedback(longPress = true)
+            callback()
+        }
+    }
     Row(
         Modifier.fillMaxWidth().combinedClickable(
-            enabled = enabled && (!selectionMode || selectionEnabled), onClick = onClick, onLongClick = onLongClick,
+            enabled = enabled && (!selectionMode || selectionEnabled), onClick = selectOrOpen, onLongClick = selectOnLongPress,
             onClickLabel = if (selectionMode) "Toggle selection" else "Open folder",
             onLongClickLabel = if (onLongClick != null) "Manage folder" else null,
         )
@@ -83,7 +97,7 @@ internal fun FolderBrowserRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (selectionMode) {
-            Checkbox(checked = selected, onCheckedChange = { onClick() },
+            Checkbox(checked = selected, onCheckedChange = { selectOrOpen() },
                 enabled = enabled && selectionEnabled)
         } else Icon(Icons.Default.ChevronRight, null)
     }

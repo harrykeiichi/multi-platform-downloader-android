@@ -5,6 +5,7 @@ import com.local.multiplatformdownloader.core.download.mediaCategory
 import com.local.multiplatformdownloader.core.download.mediaMimeType
 import com.local.multiplatformdownloader.core.model.TaskOutput
 import com.local.multiplatformdownloader.core.model.TaskRecord
+import com.local.multiplatformdownloader.core.ui.selectionHapticFeedback
 import com.local.multiplatformdownloader.feature.home.MainViewModel
 
 import android.content.Intent
@@ -74,6 +75,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -98,6 +100,7 @@ internal fun TaskFileManagerScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val operationTaskId by viewModel.fileOperationTaskId.collectAsStateWithLifecycle()
     val operationInProgress = operationTaskId == task.id
     var managedFiles by remember(task.id) { mutableStateOf<List<ManagedFileItem>>(emptyList()) }
@@ -187,6 +190,7 @@ internal fun TaskFileManagerScreen(
                     if (selectionMode) {
                         TextButton(
                             onClick = {
+                                view.selectionHapticFeedback()
                                 selectedUris = if (selectedUris == availableUris) {
                                     emptySet()
                                 } else {
@@ -421,6 +425,12 @@ internal fun ManagedFileRow(
     onLongClick: () -> Unit,
     english: Boolean = false,
 ) {
+    val view = LocalView.current
+    // 同資料夾共用系統震動；普通預覽同已刪除檔案唔會震。
+    val selectOrOpen: () -> Unit = {
+        if (selectionMode && item.available) view.selectionHapticFeedback()
+        onClick()
+    }
     ListItem(
         modifier = Modifier
             .fillMaxWidth()
@@ -429,8 +439,11 @@ internal fun ManagedFileRow(
                 enabled = enabled,
                 onClickLabel = if (english) { if (selectionMode) "Toggle selection" else "Open file" } else if (selectionMode) "切换选择" else "打开文件",
                 onLongClickLabel = if (english) "Select file" else "选择文件",
-                onClick = onClick,
-                onLongClick = onLongClick,
+                onClick = selectOrOpen,
+                onLongClick = {
+                    if (item.available) view.selectionHapticFeedback(longPress = true)
+                    onLongClick()
+                },
             ),
         leadingContent = { ManagedFileThumbnail(item, imageLoader) },
         headlineContent = {
@@ -454,7 +467,7 @@ internal fun ManagedFileRow(
             if (selectionMode && item.available) {
                 Checkbox(
                     checked = selected,
-                    onCheckedChange = { onClick() },
+                    onCheckedChange = { selectOrOpen() },
                     enabled = enabled,
                 )
             }

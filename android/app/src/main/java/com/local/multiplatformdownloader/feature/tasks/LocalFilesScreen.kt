@@ -10,11 +10,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import coil.ImageLoader
 import coil.decode.VideoFrameDecoder
 import com.local.multiplatformdownloader.core.compat.ProductIdentity
 import com.local.multiplatformdownloader.core.storage.*
+import com.local.multiplatformdownloader.core.ui.selectionHapticFeedback
 import com.local.multiplatformdownloader.feature.home.MainViewModel
 import com.local.multiplatformdownloader.feature.storage.FolderBrowserHeader
 import com.local.multiplatformdownloader.feature.storage.FolderBrowserRow
@@ -30,6 +32,7 @@ internal fun LocalFilesScreen(
     chooseFolder: () -> Unit,
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val rootKey = downloadFolderRootKey(customTreeUri)
     val rootLabel = if (customTreeUri == null) ProductIdentity.DEFAULT_DOWNLOAD_DIRECTORY else "Download root"
     var snapshot by remember(rootKey) { mutableStateOf<LocalFilesIndex?>(null) }
@@ -149,6 +152,7 @@ internal fun LocalFilesScreen(
                 TextButton(onClick = { selected = LocalBrowserSelection() }, enabled = !busy) { Text("Cancel") }
                 Text("${selected.size} selected", Modifier.weight(1f))
                 TextButton(onClick = {
+                    view.selectionHapticFeedback()
                     selected = if (selected == allSelection) LocalBrowserSelection() else allSelection
                 }, enabled = !busy) { Text(if (selected == allSelection) "Clear All" else "Select All") }
             }
